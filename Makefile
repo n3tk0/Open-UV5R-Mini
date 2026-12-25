@@ -311,6 +311,7 @@ check:
 	$(PYTHON) tests/ui_preview.py
 	$(PYTHON) tests/flasher_guard.py
 	$(PYTHON) tests/flasher_serial.py
+	$(PYTHON) tests/dump_doctor_host.py
 	$(PYTHON) tests/extflash_fence_host.py
 	$(PYTHON) tests/extflash_map_host.py
 	$(PYTHON) tests/channel_names_program_host.py

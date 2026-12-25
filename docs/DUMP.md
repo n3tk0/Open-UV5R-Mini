@@ -95,6 +95,9 @@ stick, your own private storage).
 
 ## Checking a dump
 
+- [tools/uv5r_dump_doctor.py](DUMP-DOCTOR.md) does steps 3-4 and the checks below in a GUI, and then makes a full
+  flash image that matches this radio (error 0x88 on NRFB V0.05).
+
 - `internal-a.bin` is exactly 1 048 576 bytes, `external.bin` 2 097 152.
 - On an NRF V0.27 radio, flash `0x1000`–`0x7C000` is byte for byte the stock file's `flash.bin`
   ([RE-NOTES](RE-NOTES.md#rom-usb-download-mode-works-read-and-write)).

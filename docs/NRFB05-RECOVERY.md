@@ -97,6 +97,12 @@ The stock-byte checks still reject a supplied recovery image. There is
 no automatic retry or recovery file export.
 Review [the risks](TESTING.md) before considering any hardware test.
 
+## With a dump of the radio
+
+A radio that has not been flashed yet can be backed up with the case open first. [DUMP-DOCTOR](DUMP-DOCTOR.md)
+then makes the bytes over the tone area match that radio, so the loader's whole walk is expected to pass and
+`app_area_head` keeps `+14 = 0`. Not tried on a radio.
+
 ## One hardware observation
 
 A UKCA-marked GT-5R Mini, HW V1.7, `5RMINI NRFB`, originally V0.05,

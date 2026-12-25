@@ -34,6 +34,14 @@ For a radio that has not run an image in parts (core, system, apps) before. It r
 - [ ] Optional browser cable check on a waiting V0.05 loader: record the count, adapter and duration. Cancellation or failure must send no header or firmware data.
 - [x] One GT-5R Mini booted Open 1.0.25 after a one-off recovery over the cable. The owner confirmed that the menu worked.
 - [ ] On an independently affected unit with a known V0.05 history and a waiting loader, verify the CLI, restart and menu. Keep the trace and the image hash.
+
+## [Dump doctor](docs/DUMP-DOCTOR.md) (flash from a dump of the radio)
+
+- [ ] ESP32-C3 boards (Super Mini, XIAO, LOLIN C3 Pico) send the key: the PC shows `BR23 UBOOT1.00`.
+- [ ] The GUI finds the BR23 disk on Windows and its two reads match.
+- [ ] `analyze` on a V0.05 radio's dump made before any flash: record the chain, the tone header address and what it says about an ordinary flash. Compare with a radio that flashes without 0x88.
+- [ ] A matched image (record the strategy and SHA-256) on that radio: the loader answers 0x00, Open starts, voice prompts on stock. A second full flash with the same matched image also passes.
+- [ ] Stock back with a matched image: stock starts and its voice prompts play.
 - [ ] Compare resource checksums with those from a known-good V0.05 unit. Verify the affected functions before wider use.
 
 ## 2. Task manager (SYSTEM → TASK MANAGER)

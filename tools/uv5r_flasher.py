@@ -546,13 +546,22 @@ class EmuRadio:
     kind: 'nrf' or 'nrfb' (default: what the stock file is); the loaders it accepts are that kind's.
     """
 
-    def __init__(self, stock_ufw, kind=None):
+    def __init__(self, stock_ufw, kind=None, flash=None, loader_check=False):
+        """flash: a 1 MiB dump to start from instead of the stock file (tools/uv5r_dump_doctor.py).
+        loader_check: after the write, walk the areas as the loader does (tools/jl_chain.py) and answer 0x85/0x88
+        when they fail, staying in the loader as a radio does."""
         self.kind = kind or kind_of_stock(stock_ufw) or 'nrf'
         self.loaders = KINDS[self.kind]['loaders']
         self.flash = bytearray(b'\xFF' * 0x100000)
-        _, f = ufw_files(stock_ufw)
-        o, n, _ = f['flash.bin']
-        self.flash[FLASH_SOC:FLASH_SOC + n] = stock_ufw[o:o + n]
+        if flash is not None:
+            if len(flash) != 0x100000:
+                raise ValueError('a flash dump is 1 MiB')
+            self.flash[:] = flash
+        else:
+            _, f = ufw_files(stock_ufw)
+            o, n, _ = f['flash.bin']
+            self.flash[FLASH_SOC:FLASH_SOC + n] = stock_ufw[o:o + n]
+        self.loader_check = loader_check
         self.record = None          # {'area': n, 'done': bytes written} while an update is unfinished
         self.cut_at = None          # fraction of the loader write after which the power is cut (test)
         self.log = lambda s: None
@@ -751,6 +760,17 @@ class EmuRadio:
             data = self._read(f_off + (AREA_START - FLASH_SOC) + pos, n)
             self.flash[AREA_START + pos:AREA_START + pos + n] = data
             self.record['done'] = pos + n
+        if self.loader_check:
+            from jl_chain import verify_chain
+            chk = verify_chain(self.flash)
+            if not chk['ok']:
+                # the loader stays: at the next power-on it waits for the whole file again
+                self.record = {'area': area, 'done': 0}
+                self.log('radio: loader check failed: %s' % chk['why'])
+                self._send(CMD_RESULT, bytes([chk['code'] or 0x88]))
+                self._recv(2)
+                return
+            self.log('radio: loader check passed (%s)' % chk['why'])
         self.record = None
         self._send(CMD_RESULT, b'\x00')
         self._recv(2)                                       # the host echoes the result

@@ -23,6 +23,18 @@ The pads are measured: see [RE-NOTES](../../docs/RE-NOTES.md#measured-with-a-mul
 | `M` (D−) | white | GPIO26, through a 1 kΩ resistor |
 | `V` | red: **not connected**, taped off | not connected |
 
+ESP32-C3 boards work the same way (any 3.3 V ESP32 with two free pins does; the key is bit-banged at about 50 kHz).
+Their envs in `platformio.ini` use **GPIO4 for D+ and GPIO5 for D−**, and the board's BOOT button (GPIO9):
+
+| Board | env | D+ (pad P) | D− (pad M) | BOOT | LED |
+| --- | --- | --- | --- | --- | --- |
+| Seeed XIAO ESP32-C3 | `xiao_esp32c3` | D2 (GPIO4) | D3 (GPIO5) | the small **B** button | none |
+| ESP32-C3 Super Mini | `c3_supermini` | 4 | 5 | BOOT | blue, GPIO8 |
+| LOLIN C3 Pico | `lolin_c3_pico` | 4 | 5 | BOOT (9) | none used (its LED is RGB) |
+
+The C3 boards' messages come over their own USB port (`pio device monitor -e <env>`), separate from the radio's
+USB cable to the PC. Built for all three envs on the PC (2026-12-25); not yet tried on a radio with a C3.
+
 - Plug the radio's USB cable straight into the PC, not into a hub, and keep other USB devices off that port.
 - The resistors protect both chips while the radio is off and while the chip pulls the lines low. They also keep
   the ESP32's wires from upsetting USB once it lets go.
@@ -32,8 +44,8 @@ The pads are measured: see [RE-NOTES](../../docs/RE-NOTES.md#measured-with-a-mul
 
 ```powershell
 cd tools/jl_usbkey
-pio run -t upload       # into the ESP32
-pio device monitor      # watch its messages
+pio run -t upload       # into the ESP32 (add -e xiao_esp32c3, -e c3_supermini or -e lolin_c3_pico for a C3)
+pio device monitor      # watch its messages (same -e)
 ```
 
 1. Radio off.

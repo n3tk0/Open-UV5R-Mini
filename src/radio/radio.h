@@ -97,6 +97,8 @@ bool         RADIO_OverlayOn(void);
  * keeps gVfo only, no squelch, monitor, beep or transmit; false wakes it on gVfo */
 void         RADIO_Park(bool on);
 bool         RADIO_Parked(void);
+void         RADIO_Off(void);      /* safe mode (EXIT held at power-on): no receive and no transmit until the next start */
+bool         RADIO_IsOff(void);
 void         RADIO_RxSleep(void);           /* the receiver (BK4819) asleep until RADIO_Apply or RADIO_StartTx */
 bool         RADIO_RxAsleep(void);
 /* Spectrum: audio off, the squelch idle; RADIO_ProbeRssi(f) tunes to f, waits settle_us and reads the raw RSSI;

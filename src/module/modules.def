@@ -227,6 +227,16 @@ fn BK4819_SetFrequency
 
 # any two pitches on the channel while the app transmits (radio/radio.h)
 fn RADIO_TxPitch
+fn BT_HciSend
+
+# an app's classic serial link for BT_Send and the programming over it (bt/bt.h)
+fn BT_ClassicLink
+
+# a copy of what the radio plays, for an app that sends it elsewhere (AUDIO LINK): the FM radio's sound and the key beeps (fmrx.h)
+fn FMRX_Mirror
+
+# an app started in the background at power-on (apps.h APP_AtBoot)
+fn APP_AtBoot
 
 # variables the modules may use, with the room kept for each (bytes)
 var gAppTickMs 4

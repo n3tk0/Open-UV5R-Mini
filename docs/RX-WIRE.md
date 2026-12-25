@@ -12,7 +12,7 @@ volume knob and the speaker amplifier. The wire also takes it to the processor's
 processor's microphone input, and the radio uses another pin for its microphone. The processor's converter then reads the audio 24 000
 times a second.
 
-The AUDIO LINK app (under Bluetooth) sends that sound to a phone; the Remote page's Listen button plays it.
+The AUDIO LINK app (under Bluetooth, its TO PHONE row) sends that sound to a phone; the Remote page's Listen button plays it.
 
 ## You need
 

@@ -14,7 +14,6 @@
  *   - OS calls (semaphores, mutexes, timeouts, audio streams) the DAC driver makes but our use never needs.
  * Each stand-in is written from what the library does with it (its code, read with llvm-objdump) and JieLi's
  * public headers, not copied from JieLi's sources. */
-#include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -260,6 +259,7 @@ void local_irq_enable(void)
 void __local_irq_enable(void) { local_irq_enable(); }
 
 void (*gFmIsr)(void);
+
 
 void request_irq(uint8_t n, uint8_t priority, void (*h)(void), uint8_t cpu)
 {

@@ -51,6 +51,15 @@ void              SHELF_ReadHead(const ShelfApp_t *a, uint32_t off, void *to, ui
 /* These return 0, or why not */
 const char       *SHELF_Put(const uint8_t *image, uint32_t size, uint32_t crc);   /* one that SHELF_Fits */
 const char       *SHELF_Remove(uint8_t id);
+/* An area that isn't ours: SHELF_Put says "memory in use" when it holds anything without the mark (another firmware's
+ * leftovers, or data of a kind nobody has looked at). SHELF_Foreign: its sectors that are not blank, one bit each
+ * (sector 0, at EXTFLASH_APPS_LO, in bit 7 of map[0]), and their count. SHELF_Clear erases exactly those, after the
+ * owner said yes on the radio, when there are still expect of them; the mark goes in last. It refuses a chip without
+ * our ID and one that shows its first megabyte here again (the calibration would go). */
+#define SHELF_MAP 32u                   /* bytes: 256 sectors */
+bool              SHELF_Ours(void);
+uint32_t          SHELF_Foreign(uint8_t map[SHELF_MAP]);
+const char       *SHELF_Clear(uint32_t expect);
 /* Anywhere (1.0.19): an app is linked for its run slot (SHELF_SlotOf), and its image ends with a list of the places that hold an
  * address (ModHead_t relocs): SHELF_Load puts it at any 4 KB boundary r of the main flash's modules or the big slot and changes
  * them for r on the way. After it a stamp (which app, the CRC of the copy, a count) says what is there: copies are kept and

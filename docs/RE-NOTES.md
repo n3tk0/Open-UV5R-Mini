@@ -963,7 +963,7 @@ Two reads identical. The contents are **not encrypted**.
 | `0x00F000`–`0x00F280` | per-radio calibration (inside the settings range; see "Calibration" in the peripheral sweep) |
 | `0x010000`–`0x08C000` | font and icon bitmaps |
 | `0x0C4000`–`0x0D0000` | RGB565 picture data |
-| `0x100000`–`0x200000` | blank |
+| `0x100000`–`0x200000` | blank (Open's apps go there; on one NRFB radio another firmware had left data there, [PATCH-UPDATE](PATCH-UPDATE.md)) |
 
 The theme record at `0xB000` (`SYS_FEATURE_THEME`, `ui/theme.c`) was outside the write fence until 2026-12-11. It is
 `'T' 'H' 'M' '1'`, then version 3, the count 10, ten RGB565 colors low byte first (the `THEME_*` order of

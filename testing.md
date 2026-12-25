@@ -4,6 +4,23 @@ What is written but nobody has tried on a radio yet, as of 2026-11-30. Tick a bo
 
 Transmit tests: into a dummy load or on a band you may use, lowest power.
 
+## Accented letters
+
+- [ ] BITCHAT: a message with Å Ä Ö é ü ø ß from a phone shows the letters, readable.
+- [ ] With a system font of your own: plain letters as before, accented ones in the built-in font.
+
+## Radio options (Apps page)
+
+- [ ] With a radio on a site build: **Radio options** shows its switches as they are. Change one, **Save and send**, MENU: it restarts with the change, and the window shows it next time.
+- [ ] The same over Bluetooth.
+
+## Safe mode (EXIT held at power-on)
+
+- [ ] Hold EXIT and switch on: `SAFE MODE: RX/TX OFF` shows, both VFOs read `SAFE MODE`, nothing is heard, PTT says `NO TX: SAFE MODE`.
+- [ ] In safe mode change a setting and BLUETOOTH, switch off, switch on normally: both have applied.
+- [ ] A normal start afterwards receives and transmits as before.
+- [ ] With MODULATION on an app's mode (issue 186: DMR, Bluetooth off): safe mode says `MODE OFF: SAFE START` and does not restart; set FM there, restart normally, it stays FM.
+
 ## Optional 16-character names
 
 See [CHANNEL-NAMES.md](docs/CHANNEL-NAMES.md) for storage and compatibility details.
@@ -155,6 +172,14 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 - [ ] All fifteen of ours installed; TASK MANAGER: both bars, the apps with +, MENU opens one
 - [ ] Power switched off while an app is being sent, and while one is opened: the radio starts, the app is the old or the new one, or says so
 - [ ] The page: an app changed in UV-5R-Mini-Apps is offered within ten minutes
+
+Erasing an apps area another firmware left data in (a radio that says `memory in use` for every app):
+
+- [x] The Apps page shows the box "Apps can't be installed yet" after the install fails (NRFB V0.05, 2026-12-22)
+- [x] **Erase the old data** stays off until the box is ticked; the radio shows ERASE with its warning; EXIT: nothing erased, the page says so (NRFB V0.05, 2026-12-22)
+- [x] MENU on the radio: erased; an app then installs and opens (NRFB V0.05, 2026-12-22)
+- [x] Channels, settings, the power-on picture, and the calibration (power, squelch) are as before (NRFB V0.05, 2026-12-22)
+- [ ] `tools/radio_update.py scan`, `save FILE` and `clear` over the cable do the same
 - [ ] An app over 16 KB (RX-P25 1.1, 38 KB) installs from the page and opens (from the big slot); then CALC, then it again: each the right one
 - [ ] A system update with a big app installed: afterwards it opens again (it is copied back into the slot)
 
@@ -364,7 +389,7 @@ Apps in the external flash (1.0.8). Keep the last cable-installable file at hand
 - [ ] Rescue mode: ABOUT, `*`: the PC sees the USB device
 - [ ] AUDIO LINK (wire needed for analog): Remote page by Bluetooth, Listen: an open squelch on the main screen plays on the phone; closed is silent
 - [ ] AUDIO LINK: MODULATION RX-P25 or NXDN48: only the decoded voice plays on the phone, no hiss between calls
-- [ ] AUDIO LINK: the app's MENU turns it on and off; EXIT keeps it sending; open SPECTRUM or another app: no clicks, the app still works
+- [ ] AUDIO LINK: the app's TO PHONE row turns it on and off; EXIT keeps it sending; open SPECTRUM or another app: no clicks, the app still works
 - [ ] App cache: open 6 installed apps in turn, then again: the second time each opens at once (no copy); power off and on: still at once
 - [ ] App cache: BITCHAT in the background, then open 8 other apps one after another: BITCHAT still gets messages
 - [ ] App cache: an app installed before 1.0.19 still opens (or asks for an update); update it from the Apps page: it opens
@@ -919,6 +944,23 @@ See [CHANNEL-NAMES](docs/CHANNEL-NAMES.md) for storage limits, sizes and earlier
 
 - [ ] A CP2102 K1 cable on V1.0: with no answer after half the wait, the flasher turns DTR and RTS on and the radio answers (the reporter found the radio answers only with them on). The page names PTT-B for V1.0.
 - [ ] A cable that works today (CH340, FTDI, PL2303) still answers at the first ping, with DTR and RTS off.
+
+## Classic Bluetooth and AUDIO LINK's headphones (docs/BLUETOOTH-CLASSIC.md)
+
+Classic is off by default: switch on "Classic Bluetooth (headphones)" on the web builder, or build with `ENABLE_BT_CLASSIC=1`. The system is our own small controller, not JieLi's link manager. The assistant saw it on one
+NRF radio with an ESP32 test speaker and, in earlier builds, a Windows PC. A person tries it with a system update first.
+
+- [ ] A build with classic on starts and the radio still works: menu, receive, a BLE app such as BT SERIAL or BITCHAT. If it does not start, say at which step.
+- [ ] NRFB: the same, then pair headphones.
+- [ ] The web builder's "Classic Bluetooth (headphones)" switch: off by default, the build works and AUDIO LINK 2.0 says headphones are unavailable, with TO PHONE still there. On: headphones too.
+- [x] The earlier app (BT AUDIO 0.3) found a FiiO BTR3 in pairing mode, connected, and the test tune was heard on it (Sean, 2026-12-23; how clean it sounds was not said).
+- [ ] AUDIO LINK 2.0: My devices, Pair new device (headphones in pairing mode are listed by name), `*` forgets. Opening the app does not connect: MENU on the device does.
+- [ ] AUDIO LINK 2.0: CONNECT ON BOOT on, switch the radio off and on with the headphones ready: they connect without opening the app. Off: nothing connects.
+- [ ] AUDIO LINK 2.0: it keeps playing while other apps are open, with the headphones sign at the top left. Opening it again from the menu keeps the connection.
+- [ ] AUDIO LINK 2.0: FM radio into headphones without cut-outs, also while another app draws its screen.
+- [ ] AUDIO LINK 2.0: SOUND steps through All, FM radio and Test tune without the headphones dropping (All never starts the FM radio). Radio channels are heard only with the receive-audio wire.
+- [ ] AUDIO LINK 2.0: BITRATE 80, 96, 118 kbps: each connects again by itself and plays. Disconnect and connect again from the list, several times.
+- [ ] A phone and headphones at the same time (TO PHONE on with headphones connected): say what works.
 
 ## VOX ends only its own transmissions
 

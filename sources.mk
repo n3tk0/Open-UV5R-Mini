@@ -93,7 +93,7 @@ FW_SRC := $(filter-out src/app/input.c,$(FW_SRC))
 endif
 # Bluetooth: the BLE backend on JieLi's controller instead of the stubs
 ifeq ($(ENABLE_BT_LE),1)
-FW_SRC := $(filter-out src/bt/bt_none.c,$(FW_SRC)) src/platform/jl_sdk/bt_le.c src/platform/jl_sdk/bt_glue.c src/bt/gatt.c src/bt/smp.c
+FW_SRC := $(filter-out src/bt/bt_none.c,$(FW_SRC)) src/platform/jl_sdk/bt_le.c src/platform/jl_sdk/bt_ctl.c src/platform/jl_sdk/bt_stub.c src/bt/ssp.c src/platform/jl_sdk/bt_glue.c src/bt/gatt.c src/bt/smp.c
 endif
 ifeq ($(ENABLE_APP_FMTX),1)
 FW_SRC += src/platform/jl_sdk/fmtx.c

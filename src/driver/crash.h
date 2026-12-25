@@ -26,6 +26,7 @@ void CRASH_Tick(uint32_t uptime_ms); /* every tick */
 void CRASH_CleanOff(void);           /* before a deliberate power-off or restart */
 bool CRASH_Restarted(void);          /* the last run ended in a restart (exception or watchdog) */
 bool CRASH_Safe(void);               /* this is a safe start */
+void CRASH_ForceSafe(void);          /* make it one: the owner asked (EXIT held at power-on) */
 /* "CRASH E1 01E0ABCD" (an exception: its vector and address) or "RESTARTED"; 0 when the last run ended normally */
 const char *CRASH_Text(void);
 

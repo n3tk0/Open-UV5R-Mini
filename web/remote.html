@@ -240,6 +240,18 @@
     </div>
     <p id="amsg" class="msg" aria-live="polite"></p>
     <progress id="abar" hidden></progress>
+    <div id="a-foreign" class="danger-box" hidden>
+      <h3 class="sub-h">Apps can't be installed yet</h3>
+      <p>Your radio still holds old data from a different firmware that was on it before. Apps can't be installed until
+        that old data is erased.</p>
+      <p class="app-warn">Erasing it can't be undone.</p>
+      <p>Your channels and settings are kept.</p>
+      <label class="ack"><input type="checkbox" id="a-fgn-ok"> I understand that the old data is erased for good.</label>
+      <div class="actions">
+        <button id="a-fgn-erase" type="button" class="danger" disabled>Erase the old data</button>
+      </div>
+      <p class="small">Then press MENU on the radio. Nothing is erased until you do.</p>
+    </div>
     <div id="a-newsbox" class="note" hidden>What the update brings:<ul id="a-news"></ul></div>
     <label id="a-verrow" class="small" hidden>Apps from version <select id="a-version"></select></label>
     <div id="a-cards"></div>
@@ -269,12 +281,24 @@
     <div class="actions">
       <label class="pick">Version <select id="a-sysver"></select></label>
       <button id="a-sys" type="button" disabled>Update system</button>
+      <button id="a-opts" type="button" disabled>Radio options</button>
     </div>
     <p id="a-sysline" class="small"></p>
     <p class="small"><label>Or a firmware.bin: <input id="a-file" type="file" accept=".bin"></label></p>
     <p class="small">The radio asks first: nothing is written until you press MENU. Charge the battery before a system
       update.</p>
     <details><summary>Details</summary><pre id="alog" class="log"></pre></details>
+
+    <dialog id="a-optpop" class="options">
+      <h2>Radio options</h2>
+      <p id="a-optver" class="small"></p>
+      <p id="a-optwarn" class="msg warn" hidden></p>
+      <div id="a-optlist"></div>
+      <div class="leaving-acts">
+        <button id="a-optclose" type="button">Cancel</button>
+        <button id="a-optsend" type="button" class="primary">Save and send</button>
+      </div>
+    </dialog>
 
     <div id="a-cart" class="cart" hidden>
       <span id="a-cart-text"></span>

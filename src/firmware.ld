@@ -51,14 +51,16 @@ SECTIONS {
   .btram_bss (NOLOAD) : ALIGN(4) { __btram_bss_start = .; *(.btram.bss*) *(.bd_base*) *(.bredr_*bulk*) *(.bt_rf_bss*)
             *(.hci_controller_bss*) *(.hci_interface_bss*) *(.device_manager_bss*) *(.vendor_manager_bss*)
             *(.ble_*_bss*) *(.classic_*_bss*) *(.lmp_*_bss*) . = ALIGN(8); __btram_bss_end = .; } > btram
-  /* classic Bluetooth's pools and the TWS lists the library names: empty (BLE only) */
-  acl_tx_pool = __btram_bss_end;  acl_tx_pool_end = __btram_bss_end;
-  acl_rx_pool = __btram_bss_end;  acl_rx_pool_end = __btram_bss_end;
-  tws_bulk_pool = __btram_bss_end; tws_bulk_pool_end = __btram_bss_end;
-  tws_func_stub_begin = __btram_bss_end; tws_func_stub_end = __btram_bss_end;
-  tws_sync_channel_begin = __btram_bss_end; tws_sync_channel_end = __btram_bss_end;
-  __VERSION_BEGIN = __btram_bss_end;
-  __btram_heap_start = __btram_bss_end;
+  /* classic Bluetooth's pools (the library's own ACL buffers: bt_malloc takes from the transmit one, and without it classic scans fail with -12)
+   * and the TWS lists the library names. The pools are empty (BLE only) unless the Makefile gives __bt_pool (ENABLE_BT_CLASSIC=1: 1536 bytes
+   * each, what JieLi's spp_and_le demo uses with classic and LE: CONFIG_BT_TX_BUFF_SIZE 3 * 512). */
+  acl_tx_pool = __btram_bss_end;  acl_tx_pool_end = acl_tx_pool + __bt_pool;
+  acl_rx_pool = acl_tx_pool_end;  acl_rx_pool_end = acl_rx_pool + __bt_pool;
+  tws_bulk_pool = acl_rx_pool_end; tws_bulk_pool_end = acl_rx_pool_end;
+  tws_func_stub_begin = acl_rx_pool_end; tws_func_stub_end = acl_rx_pool_end;
+  tws_sync_channel_begin = acl_rx_pool_end; tws_sync_channel_end = acl_rx_pool_end;
+  __VERSION_BEGIN = acl_rx_pool_end;
+  __btram_heap_start = acl_rx_pool_end;
   __btram_heap_end = ORIGIN(btram) + LENGTH(btram);
   .data : ALIGN(4) { __data_start = .; INCLUDE src/module/vars.ld *(.data*) *(.*.data*) *(.sdata*) . = ALIGN(4); __data_end = .; } > ram AT> flash
   __data_load = LOADADDR(.data);

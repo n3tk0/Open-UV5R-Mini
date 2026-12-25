@@ -49,6 +49,8 @@ CFLAGS := $(BASE_CFLAGS) $(FEATURE_FLAGS)
 # the core is the same in every build: no feature switch reaches it
 CORE_CFLAGS := $(BASE_CFLAGS) -DCORE_BUILD=1
 LDFLAGS := -T src/firmware.ld --gc-sections --wrap=clk_set_default_osc_cap --wrap=ccm_memory_v2
+# the size of each of classic Bluetooth's two ACL pools (src/firmware.ld): none without classic
+LDFLAGS += --defsym=__bt_pool=0
 # The debug build is the tightest one: fold identical code there only.
 ifeq ($(ENABLE_DEBUGGING),1)
 LDFLAGS += --icf=all
@@ -94,7 +96,7 @@ SMALL := $(addprefix $(BUILD)/src/,app/app.o app/version.o app/updater.o app/mon
   module/loader.o module/shelf.o app/apps.o app/bcast.o app/flat.o app/fmradio.o app/monpic.o app/textcore.o store/settings.o ui/screen_apps.o \
   bt/le_adv.o driver/crash.o driver/aes.o radio/aprs.o radio/ax25.o radio/dtmfseq.o radio/dualwatch.o radio/scan.o radio/scanskip.o radio/txlock.o \
   radio/txt.o radio/txtaes.o platform/jl_sdk/bt_glue.o platform/jl_sdk/fm_glue.o \
-  platform/jl_sdk/bt_le.o radio/radio.o radio/rds.o app/rf.o app/apptx.o app/appdata.o driver/extflash.o driver/uart.o driver/crypt.o app/serialguard.o)
+  platform/jl_sdk/bt_le.o platform/jl_sdk/bt_ctl.o radio/radio.o radio/rds.o app/rf.o app/apptx.o app/appdata.o driver/extflash.o driver/uart.o driver/crypt.o app/serialguard.o)
 $(SMALL): CFLAGS += -Oz
 # The screen's colors (ui/theme.c): the system's own units draw with the table it keeps, so COLOR_* read gTheme. A
 # module is linked on its own and cannot reach it, so it stays with the constants of ui/theme.h.
@@ -263,6 +265,7 @@ check:
 	$(PYTHON) tests/display_host.py
 	$(PYTHON) tests/display_host.py --names16
 	$(PYTHON) tools/mkfont9x12.py --check
+	$(PYTHON) tests/latin_host.py
 	$(PYTHON) tests/battery_full_host.py
 	$(PYTHON) tests/vox_host.py
 	$(PYTHON) tests/app_keys_host.py

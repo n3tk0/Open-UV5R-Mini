@@ -1,5 +1,6 @@
 /* Open-UV5R-Mini: a channel name in an installed bitmap font. See ui/userfont.h. */
 #include "ui/userfont.h"
+#include "ui/font.h"
 #include "app/monitor.h"
 #include "driver/extflash.h"
 #include "driver/st7735s.h"
@@ -201,12 +202,8 @@ uint8_t UFONT_Print(const char *s, uint8_t x, uint8_t y, uint16_t fg, uint16_t b
 		return x;
 	at = slot_base(THEME_FontGet()) + UFONT_HEADER;
 	while (*s && max_chars--) {
-		unsigned c = (unsigned char)*s++;
+		unsigned c = (unsigned char)FONT_Plain(FONT_Next(&s));   /* no accents in a font of one's own */
 
-		if (c >= 'a' && c <= 'z')
-			c -= 'a' - 'A';
-		if (c < UFONT_FIRST || c >= UFONT_FIRST + UFONT_COUNT)
-			c = '?';
 		if (x + w > LCD_WIDTH || y + h > LCD_HEIGHT)
 			break;
 		EXTFLASH_Read(at + (c - UFONT_FIRST) * w * bpc, glyph, w * bpc);
@@ -232,12 +229,10 @@ uint8_t UFONT_PrintWindow(const char *s, uint8_t x, uint8_t y, uint8_t width, un
 	if (y + h > LCD_HEIGHT) return x;
 	unsigned end = x + width;
 	if (end > LCD_WIDTH) end = LCD_WIDTH;
-	while (*s && offset >= w) { s++; offset -= w; }
+	while (*s && offset >= w) { (void)FONT_Next(&s); offset -= w; }
 	uint32_t at = slot_base(THEME_FontGet()) + UFONT_HEADER;
 	while (*s && x < end) {
-		unsigned c = (unsigned char)*s++;
-		if (c >= 'a' && c <= 'z') c -= 'a' - 'A';
-		if (c < UFONT_FIRST || c >= UFONT_FIRST + UFONT_COUNT) c = '?';
+		unsigned c = (unsigned char)FONT_Plain(FONT_Next(&s));
 		unsigned n = w - offset;
 		if (n > end - x) n = end - x;
 		EXTFLASH_Read(at + (c - UFONT_FIRST) * w * bpc, glyph, w * bpc);

@@ -42,11 +42,13 @@ def main():
     ap.add_argument('--patch', action='store_true')
     ap.add_argument('--held', action='store_true')
     ap.add_argument('--equals', action='store_true')
+    ap.add_argument('--exit', action='store_true', help='with --serve: EXIT held at power-on (safe mode)')
     ap.add_argument('--ticks', type=int, default=3)
     ap.add_argument('--serve', action='store_true')
     ap.add_argument('--ble-link', action='store_true', help='with --serve: model Bluetooth monitor input; UART hex injects wired data')
     ap.add_argument('--bt', action='store_true', help='with --serve: Bluetooth goes on and off, with nothing behind it')
     ap.add_argument('--ext')
+    ap.add_argument('--ext-wrap', action='store_true', help='with --serve: the external flash ignores address bit 20, as a 1 MB chip would (tests/appsarea_emu.mjs)')
     ap.add_argument('--calib', action='store_true', help='with --serve: a made-up transmit calibration, so that it transmits')
     ap.add_argument('--ptt-no-pulls', action='store_true', help='model lost paddle pull-ups at startup and trace CW sidetone')
     ap.add_argument('--texts', action='store_true', help='with --serve: what is printed, and the power-hold latch (PB10), as event lines')
@@ -224,7 +226,7 @@ def main():
         state['sym'] = sysm
     if a.serve:
         ext = bytearray(open(a.ext, 'rb').read() if a.ext else bytes([255]) * 0x200000)
-        waiting, held = [], [0, 0]
+        waiting, held = [], [8, 60] if a.exit else [0, 0]     # 8: KEY_EXIT
         ble_in = bytearray()
         cable_paused = False
 
@@ -244,8 +246,11 @@ def main():
             else:
                 ret(255)
 
+        wrap = 0xFFFFF if a.ext_wrap else 0x1FFFFF    # --ext-wrap: the chip sees the address without bit 20
+
         def ext_read(c):
-            bus.write(c.R[1], bytes(ext[c.R[0]:c.R[0] + c.R[2]]))
+            at, n = c.R[0], c.R[2]
+            bus.write(c.R[1], bytes(ext[at:at + n]) if not a.ext_wrap else bytes(ext[at + i & wrap] for i in range(n)))
             ret()
 
         def ext_ok(at, n):
@@ -257,13 +262,13 @@ def main():
         def ext_erase(c):
             at = c.R[0]
             if ext_ok(at, 0x1000):
-                ext[at:at + 0x1000] = bytes([255]) * 0x1000
+                ext[at & wrap:(at & wrap) + 0x1000] = bytes([255]) * 0x1000
             ret(0)
 
         def ext_prog(c):
             if ext_ok(c.R[0], c.R[2]):
                 for k, v in enumerate(bus.read(c.R[1], c.R[2])):
-                    ext[c.R[0] + k] &= v
+                    ext[c.R[0] + k & wrap] &= v
             ret(0)
 
         def serve_line():

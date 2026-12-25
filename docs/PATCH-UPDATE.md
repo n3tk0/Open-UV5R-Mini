@@ -7,6 +7,13 @@ stock and for repair.
 **Status:** apps and system updates have gone into one radio this way (Sean's, since 2026-11-29, layout 3). The shelf is tested on the PC and in the
 emulator only. What is left to try: [testing.md](../testing.md).
 
+## Changing switches
+
+On the Apps page, under System, **Radio options** shows the `features.mk` switches of the chosen version, ticked as the
+radio was built (from the code in its build name, or this browser's own build of it). **Save and send** builds that
+version with the choices and sends what changed, as Update system does. It lists what the flash page's Features
+section lists (`web/lib/switches.js` draws both); apps are added and removed on the Apps page itself.
+
 ## The image's parts
 
 All in the stock app slot, `src/module/map.h`. Flash address = address − `0x01E00000` + `0x4000`
@@ -53,11 +60,27 @@ flash keeps room for the system and new built-in apps. (Sean asked, 2026-11-30.)
 
 | | |
 | --- | --- |
-| Where | `0x100000`–`0x200000`, 4 KB sectors. Blank on the radio whose dump was looked at; if it isn't, the radio says `memory in use` and leaves it alone |
+| Where | `0x100000`–`0x200000`, 4 KB sectors. Blank on the radio whose dump was looked at; if it isn't, the radio says `memory in use` and leaves it alone until its owner erases it (below) |
 | First sector | `UV5R-MINI APPS1`: it is ours |
 | An app | whole sectors: a page with its header (`ShelfHead_t`, written last, with a CRC), then the image as a module |
 | How many | 32, 1020 KB |
 | Kept for other things | `0xC9000`–`0x100000`, 220 KB, for data of features to come |
+
+**An area that isn't ours.** Another firmware can leave data there. One NRFB radio had 30 sectors of it (2026-12-21): another
+firmware's overlay modules (`OVL2` at the start of each, 32 KB apart from `0x140000`), and its settings and FM presets near
+`0x1A7000`. Open never writes the area without its mark, so such a radio says `memory in use` for every app. Its owner can
+erase it (`SHELF_Clear`):
+
+- When an install says `memory in use`, the Apps page says in plain words that old data from another firmware is in the
+  way, and has **Erase the old data** behind a warning and a tick box. `tools/radio_update.py scan`, `save FILE` (a copy,
+  for the curious: nothing writes it back) and `clear` are the same for the command line.
+- The radio asks on its own screen, ERASE, with a warning. Only MENU pressed on that screen allows it: not a yes to an update
+  before it, not PC INSTALL, not a key sent over the link.
+- The radio erases only the sectors in use, and only when there are as many as the page saw (`changed: look again`).
+- It refuses a chip without the expected ID (`no memory`), and one whose used sectors show the first megabyte again
+  (`memory wraps`): on such a chip the erase would hit the channels, the settings and the calibration.
+- The mark is written last. With the power gone part-way, the area is still not ours, and the erase can be done again.
+- It can't be undone. On a radio that never had another firmware, the data could be the stock firmware's.
 
 The CPU can't run code from there. Opening an app copies it into the **run slot** and runs it from that, in well under a second by the
 flash's data sheet; it stays there, so the same app again costs nothing. Every such app is linked for the slot (`MOD_F_RUN`) and uses
@@ -214,6 +237,9 @@ On the remote's link (`src/app/monitor.c`), in builds with `ENABLE_REMOTE`. Ever
 | `!up end` | check it, and write it if it is an app |
 | `!up rm ADDR` | take an app out; it leaves the list only once the flash is seen to be empty there |
 | `!up xmod LEN CRC` / `!up xrm ID` | an app for the external flash comes / take one out of it |
+| `!up xscan` | the apps area: `@xscan ours`, or `@xscan used=N` and `@xmap` (64 hex digits, a bit for each sector in use, the first sector in the top bit) |
+| `!up xread ADDR [LINES]` | the apps area only: up to 16 lines `@xr ADDR BASE64` of 96 bytes |
+| `!up xclear N` | after `ask` with a label `ERASE ...` and MENU on the radio: erase the N sectors in use, then write the mark |
 | `!up look` | for a radio where writes do not stick: `@flash` (chip id, status, controller registers) and an `@unit` line wherever the flash, the memory window and the app list disagree (`tools/radio_update.py look`), `@diff` where they differ in the system or an app, `@try` what two unused sectors hold |
 | `!up try` | after MENU on the radio: erase and write those two sectors, with the flash's answers |
 | `!up done` / `!up bye` | restart with it / forget it |

@@ -13,6 +13,13 @@ const MOVED = [9, 10, 22, 25, 26,                     // apps that were in a bui
 const F_BT = 1, F_SHARED = 4, F_RUN = 8, F_QUIET = 16, F_MODE = 64;   // src/module/map.h
 export const MAX_SIZE = 0x4000;                     // what a radio takes in one go (SCRATCH_LEN)
 const RAM = 0x2A900, RAM_LEN = 1536;                // the RAM apps share, cleared when one opens
+// an app with #define APP_RESIDENT 1 has RAM of its own instead (src/module/map.h), and stays running while others are open
+const resident = (files, code) => {
+  if (!/^[ \t]*#[ \t]*define[ \t]+APP_RESIDENT\b/m.test(code)) return null;
+  const map = files['src/module/map.h'] || '', at = +/MAP_RES_RAM\s+(0x[0-9A-Fa-f]+)/.exec(map)?.[1], end = +/MAP_RES_END\s+(0x[0-9A-Fa-f]+)/.exec(map)?.[1];
+  if (!at || !end) throw new Error('this version has no RAM for an app that stays running');
+  return { at, len: end - at };
+};
 
 // the radio's flash an app of `size` bytes takes, in units
 export const unitsOf = size => size <= UNIT ? 1 : 2 * Math.ceil(size / (2 * UNIT));
@@ -97,8 +104,9 @@ export function planUser(files, code = '') {
     const args = one.args.map(a => a === one.src ? src : a === one.obj ? obj : a);
     return { src, obj, args: [...(own.length > 1 ? ['-flto'] : []), ...(isCpp(f.name) ? cxxArgs(args) : args)] };
   });
+  const res = resident(files, code);
   const step = (at, units, id, ver, flags = F_SHARED) => {
-    const set = { APP_DEF: 'APP_USER', APP_AT: '0x' + at.toString(16), APP_UNITS: units, APP_RAM: '0x' + RAM.toString(16), APP_RAM_LEN: RAM_LEN,
+    const set = { APP_DEF: 'APP_USER', APP_AT: '0x' + at.toString(16), APP_UNITS: units, APP_RAM: '0x' + (res ? res.at : RAM).toString(16), APP_RAM_LEN: res ? res.len : RAM_LEN,
       APP_ID: id, APP_FLAGS: flags, APP_VER: ver };
     const args = ld.args.filter(a => !a.startsWith('--defsym=') && a !== one.obj);
     const o = args.indexOf('-o');

@@ -1,4 +1,5 @@
 /* Open-UV5R-Mini: the shared top bar. See ui/status.h. */
+#include "ui/font.h"
 #include "ui/status.h"
 #include "driver/st7735s.h"
 #include "ui/helper.h"
@@ -12,14 +13,6 @@ static bool       s_bar;                 /* a UI_TitleBar bar is on screen */
 static uint8_t    s_title_end;           /* x after the title */
 static char       s_title[15], s_right[16];   /* the screen's own, for after a call */
 static uint16_t   s_right_color;
-
-static unsigned text_len(const char *s)
-{
-	unsigned n = 0;
-	while (s && s[n])
-		n++;
-	return n;
-}
 
 static int differ(const char *a, const char *b)
 {
@@ -43,6 +36,8 @@ void UI_DrawFKey(uint8_t what)
 		ST7735S_FillRect(1, 1, 9, 9, COLOR_BAR);
 		if (what == UI_F_NEWS)
 			UI_DrawIcon(&ICON_STATUS_NEWS, 1, 1, COLOR_WARN, COLOR_BAR);
+		else if (what == UI_F_PHONES || what == UI_F_PHONES_WAITS)
+			UI_DrawIcon(&ICON_STATUS_PHONES, 1, 1, what == UI_F_PHONES ? COLOR_INFO : COLOR_DIM, COLOR_BAR);
 		else if (what)
 			UI_DrawIcon(&ICON_STATUS_BT, 3, 1, what == UI_F_BT ? COLOR_INFO : COLOR_DIM, COLOR_BAR);
 		return;
@@ -86,7 +81,7 @@ void UI_DrawBattery(const UiStatus_t *v)
 	if (v->battery_hide)
 		return;
 	if (v->battery_text[0]) {               /* percent or volts, right-aligned */
-		UI_PrintString(v->battery_text, (uint8_t)(LCD_WIDTH - 1 - 6 * text_len(v->battery_text)), 2,
+		UI_PrintString(v->battery_text, (uint8_t)(LCD_WIDTH - 1 - 6 * FONT_Length(v->battery_text)), 2,
 		               v->battery_low ? COLOR_TX : charging ? COLOR_RX : COLOR_TEXT, COLOR_BAR, 1);
 		return;
 	}
@@ -114,7 +109,7 @@ static void draw_call(const UiStatus_t *v, bool full)
 
 void UI_TitleRight(const char *right, uint16_t color)
 {
-	unsigned n = text_len(right), room;
+	unsigned n = FONT_Length(right), room;
 	char b[16];
 
 	if (right != s_right)
@@ -138,7 +133,7 @@ void UI_TitleRight(const char *right, uint16_t color)
 
 void UI_TitleBar(const char *title, const char *right)
 {
-	unsigned n = text_len(title);
+	unsigned n = FONT_Length(title);
 
 	if (n > 14u)
 		n = 14u;

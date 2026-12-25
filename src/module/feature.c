@@ -142,6 +142,7 @@ static const MenuFeature_t MENU_FEATURE = {
 	.keylock = APP_KeyLock,
 	.monitor = APP_Monitor,
 	.open = APP_MenuOpen,
+	.dtmf = APP_Dtmf,
 };
 #endif
 

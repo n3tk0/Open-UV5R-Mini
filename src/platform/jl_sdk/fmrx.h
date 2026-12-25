@@ -128,6 +128,13 @@ void     FMRX_Close(void);                  /* also takes the tap off */
  * JieLi's demodulator and RDS, and fills out with 32 left/right frames of sound, 37 500 a second. 0: as usual again. */
 typedef void (*FmrxTap_t)(const volatile int32_t *x, uint32_t n, int16_t *out);
 void     FMRX_Tap(FmrxTap_t f);
+/* A copy of the sound the radio makes, for an app that sends it elsewhere. src FMRX_MIRROR_FM: n stereo frames (left, right) of
+ * the FM radio at 37 500 a second, called in the FM interrupt; src FMRX_MIRROR_BEEP: n mono samples of a key beep at 48 000 a
+ * second, called from the main loop while a beep plays. 0: no copy. */
+#define FMRX_MIRROR_FM   0
+#define FMRX_MIRROR_BEEP 1
+typedef void (*FmrxMirror_t)(uint8_t src, const int16_t *x, uint32_t n);
+void     FMRX_Mirror(FmrxMirror_t f);
 bool     FMRX_IsOpen(void);
 /* true when the receiver was stopped because its interrupt came far too often (FMRX_Open then returns false):
  * on Sean's radio (2026-11-25) it came every 240 us instead of 853 and left no time for the keys, the screen or the

@@ -1,4 +1,5 @@
 // The page: pick the radio and files, the switches, build, check, flash. See docs/WEB-FLASHER.md.
+import { NAMES, EXPERIMENTAL, pageDefault, isApp, firstSentence, renderSwitches } from './lib/switches.js';
 import { KINDS, sha256, prepareImage, needsRescueWarning, RESCUE_WARNING, ufwcheck, applyPatch, checkImage } from './lib/ufw.js';
 import { PROG_BAUD, writePicture, readPicture, pictureFrom, drawRgb565, BLANK_PICTURE } from './lib/radio.js';
 import { buildFirmware } from './lib/build.js';
@@ -240,44 +241,11 @@ const DEPS = {     // shown as hints; the Makefile's own overrides apply in the 
   ENABLE_BT_LE: [['ENABLE_APP_FM', 1]],
   ENABLE_APP_BTCHIRP: [['ENABLE_CHIRP', 1], ['ENABLE_BT_LE', 1]],
   ENABLE_BT_PAIRED_ONLY: [['ENABLE_BT_LE', 1]],
+  ENABLE_BT_CLASSIC: [['ENABLE_BT_LE', 1]],
   REGION: [['ENABLE_REGIONS', 1]],
 };
-// Off on this page unless ticked, and marked experimental (not yet working reliably on a radio), whatever
-// features.mk says; the build then passes them as =0, as the shown make command does.
-const EXPERIMENTAL = new Set(['ENABLE_APP_BTSCAN', 'ENABLE_APP_BTINFO',
-  'ENABLE_APP_BTBEACON', 'ENABLE_APP_FINDHUB', 'ENABLE_APP_BTSERIAL', 'ENABLE_APP_BTCHIRP', 'ENABLE_APP_SUBGHZ', 'ENABLE_APP_APRS',
-  'ENABLE_APP_TEXT']);
-const pageDefault = f => (EXPERIMENTAL.has(f.name) ? 0 : f.default);
 const STORE = 'uv5r-features-3';   // new key: defaults changed (Bluetooth and paired-only are on), so older saved settings are not reused
 // Plain names and groups for the switches; anything new in features.mk lands in "Other" with its own name.
-const NAMES = {
-  ENABLE_TX: 'Transmit', ENABLE_REGIONS: 'Region transmit modes', REGION: 'Region', ENABLE_TX_UNLOCK: 'UNLOCKED transmit mode',
-  ENABLE_CHIRP: 'CHIRP over the cable', ENABLE_SAVE: 'Save channels and settings', ENABLE_SCREEN_TEST: 'Cable set-up test at start-up',
-  ENABLE_APP_SPECTRUM: 'Spectrum', ENABLE_APP_METER: 'Signal meter', ENABLE_APP_CHANNELS: 'Channel book',
-  ENABLE_APP_SYSINFO: 'System info', ENABLE_APP_APRS: 'APRS', ENABLE_APP_SUBGHZ: 'Sub-GHz receive (315/433 MHz)',
-  ENABLE_APP_FM: 'FM broadcast radio', ENABLE_APP_SNAKE: 'Snake', ENABLE_APP_FMTX: 'FM broadcast transmit',
-  ENABLE_REMOTE: 'Remote control and updates', ENABLE_RX_PRIORITY: 'Calls come before apps', ENABLE_CW_DECODE: 'Morse on the main screen',
-  ENABLE_FAST_SCAN: 'Fast scanning',
-  ENABLE_CHANNEL_NAMES16: '16-character names · 9×12 scrolling',
-  ENABLE_BT_LE: 'Bluetooth LE', ENABLE_BT_PAIRED_ONLY: 'Paired devices only', ENABLE_APP_BTSCAN: 'BLE scan',
-  ENABLE_APP_BTINFO: 'BT info', ENABLE_APP_BTBEACON: 'BT beacon', ENABLE_APP_FINDHUB: 'Find Hub tracker', ENABLE_APP_TEXT: 'Text messages', ENABLE_APP_BTSERIAL: 'BT serial terminal',
-  ENABLE_APP_BTCHIRP: 'CHIRP over Bluetooth',
-  ENABLE_SWAP_PTT: 'Swap PTT-A and PTT-B', ENABLE_LCD_SPI: 'Fast screen and flash (SPI1 hardware)', ENABLE_KEYTEST: 'Key test', ENABLE_DEBUGGING: 'Debug output',
-};
-const GROUPS = [
-  ['Transmit', ['ENABLE_TX', 'ENABLE_REGIONS', 'REGION', 'ENABLE_TX_UNLOCK']],
-  ['Programming and memory', ['ENABLE_CHIRP', 'ENABLE_SAVE', 'ENABLE_CHANNEL_NAMES16', 'ENABLE_SCREEN_TEST']],
-  ['Receive', ['ENABLE_RX_PRIORITY', 'ENABLE_FAST_SCAN', 'ENABLE_CW_DECODE']],
-  ['Remote and Bluetooth', ['ENABLE_REMOTE', 'ENABLE_BT_LE', 'ENABLE_BT_PAIRED_ONLY']],
-  ['Hardware and debugging', ['ENABLE_SWAP_PTT', 'ENABLE_LCD_SPI', 'ENABLE_KEYTEST', 'ENABLE_DEBUGGING']],
-];
-// one line of help: drop a leading "Name: " and the source file references, keep the first sentence
-function firstSentence(t) {
-  t = t.replace(/^[A-Za-z][\w -]{0,24}: /, '').replace(/\s*\((src|tools)\/[^)]*\)/g, '');
-  const m = t.match(/^.*?\.(\s|$)/);
-  const one = (m ? m[0] : t).trim();
-  return one.charAt(0).toUpperCase() + one.slice(1);
-}
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function cardText(cls, text) { const p = el('p', cls); p.append(...appText(text)); return p; }
 function features() {
@@ -295,40 +263,9 @@ function renderFeatures() {
   const saved = savedFeatures();
   const byName = Object.fromEntries(feats.map(f => [f.name, f]));
   renderApps(saved, byName);
-  const known = new Set([...GROUPS.flatMap(g => g[1]), ...feats.filter(isApp).map(f => f.name)]);
-  const groups = [...GROUPS, ['Other', feats.map(f => f.name).filter(n => !known.has(n))]];
-  const box = $('features'); box.textContent = '';
-  for (const [title, names] of groups) {
-    const items = names.filter(n => byName[n]);
-    if (!items.length) continue;
-    const g = el('div', 'group'); g.append(el('h3', null, title));
-    for (const n of items) {
-      const f = byName[n];
-      const v = n in saved ? saved[n] : pageDefault(f);
-      const row = el('div', 'feat' + (f.values ? ' select' : '')); row.id = 'fd-' + n;
-      const lab = el('label'); lab.htmlFor = 'ft-' + n;
-      lab.append(el('span', 'name', NAMES[n] || n), el('span', 'sw', n));
-      if (EXPERIMENTAL.has(n)) lab.append(el('span', 'exp', 'experimental'));
-      if (f.values) {
-        const sel = el('select'); sel.id = 'ft-' + n;
-        for (const [k, t] of Object.entries(f.values)) sel.add(new Option(t, k));
-        sel.value = String(v);
-        const ctl = el('div', 'ctl'); ctl.append(lab, document.createTextNode(' '), sel);
-        row.append(ctl);
-      } else {
-        const c = el('input', 'toggle'); c.type = 'checkbox'; c.id = 'ft-' + n; c.checked = !!+v;
-        const ctl = el('div', 'ctl'); ctl.append(c);
-        row.append(ctl, lab);
-      }
-      const help = el('div', 'help', firstSentence(f.help)); help.title = f.help;
-      row.append(help, el('div', 'needs'));
-      g.append(row);
-    }
-    box.append(g);
-  }
+  renderSwitches($('features'), feats, f => (f.name in saved ? saved[f.name] : pageDefault(f)), 'f');
 }
 // the apps: cards to pick from, in the order of the Apps page
-const isApp = f => /^ENABLE_APP_/.test(f.name) && f.name !== 'ENABLE_APP_FMTX' && !f.values;
 function renderApps(saved, byName) {
   const box = $('app-picker'); box.textContent = '';
   const mods = version ? modulesOfVersion(version.files) : {};

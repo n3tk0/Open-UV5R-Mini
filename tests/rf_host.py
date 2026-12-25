@@ -42,7 +42,7 @@ def main():
     # no new fn; the table is what SYS_Feature hands out and the baseline records it
     fns = [ln.split()[1].partition('=')[0] for ln in read('src', 'module', 'modules.def').splitlines()
            if ln.startswith('fn ')]
-    ok(len(fns) == 212 and fns[208] == 'SYS_Feature', 'modules.def: 212 functions, SYS_Feature at its place (%d)' % len(fns))
+    ok(len(fns) == 216 and fns[208] == 'SYS_Feature', 'modules.def: 216 functions, SYS_Feature at its place (%d)' % len(fns))
     ok('{ SYS_FEATURE_RF, &RF_FEATURE }' in read('src', 'module', 'feature.c'),
        'feature.c: the RF table is handed out')
     ok('table SYS_FEATURE_RF 5 3 9 40 size rev request prepare key release session overlay sidetone cancel why'

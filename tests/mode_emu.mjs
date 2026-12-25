@@ -16,9 +16,9 @@ import { PYTHON, ISA } from './python.mjs';
 let bad = 0;
 const check = (ok, what) => { bad += !ok; console.log((ok ? 'ok    ' : 'FAIL  ') + what); return ok; };
 class Emu extends LineLink {
-  constructor(ext) {
+  constructor(ext, more = []) {
     super();
-    this.p = spawn(PYTHON, ['emu/boot_chain.py', '--isa', ISA, '--serve', '--bt', '--calib', ...(ext ? ['--ext', ext] : [])], { stdio: ['pipe', 'pipe', 'inherit'] });
+    this.p = spawn(PYTHON, ['emu/boot_chain.py', '--isa', ISA, '--serve', '--bt', '--calib', ...more, ...(ext ? ['--ext', ext] : [])], { stdio: ['pipe', 'pipe', 'inherit'] });
     createInterface({ input: this.p.stdout }).on('line', l => {
       if (/OUTSIDE/.test(l)) check(false, l);
       else if (l !== '.' && l[0] !== '#') this.gotText(l + '\n');
@@ -51,7 +51,7 @@ check(await waitMenu(r) === 'go', 'MENU on the radio');
   await install(r, have, null, { system: false, mods });
   r.cmd = line;
 }
-const restart = async () => { r.say('EXT build/tmp/mode_ext.bin'); await r.cmd('ping'); r.end(); r = new Emu('build/tmp/mode_ext.bin'); have = await radioInfo(r); };
+const restart = async (more) => { r.say('EXT build/tmp/mode_ext.bin'); await r.cmd('ping'); r.end(); r = new Emu('build/tmp/mode_ext.bin', more); have = await radioInfo(r); };
 await restart();
 check(have.ext.map(m => m.name).sort().join() === 'APRS,CALC,NXDN', 'the apps there: ' + have.ext.map(m => m.name));
 for (const x of await r.rows()) if (x.name === 'WATCH MODE') await putSetting(r, x.id, 1);
@@ -89,6 +89,18 @@ await r.is('mode NXDN48', 'and not the first', false);
 await restart();
 await r.wait(5000);
 await r.is('mode NXDN96', 'the second mode kept over a restart');
+// safe mode (EXIT held at power-on): no app mode starts, and it can be turned off there (issue 186)
+await restart(['--exit']);
+await r.wait(5000);
+await r.is('mode NXDN', 'safe mode: the mode does not start', false);
+await r.set('MODULATION', 'FM');
+await r.wait(1500);
+await restart();
+await r.wait(5000);
+await r.is('mode NXDN', 'FM set in safe mode is kept', false);
+await r.set('MODULATION', 'NXDN96');
+await r.wait(4500);
+await r.is('mode NXDN96', 'and the mode can be set again');
 await r.set('MODULATION', 'FM');
 await r.wait(1500);
 await r.is('mode NXDN', 'FM again: it stops', false);

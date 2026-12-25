@@ -4,6 +4,7 @@
  * keys turned into actions), written fresh for this radio. Not tried on a radio yet. The cable update mode is kept:
  * PTT-A + '=' at power-on, as stock (update/update_radio.c).
  */
+#include <stddef.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include "app/app.h"
@@ -850,8 +851,11 @@ static void status_fill(void)
 	v->fkey = s_fkey ? UI_F_KEY : UI_F_NONE;
 	v->locked = gStock.raw[SET_KEY_LOCK] != 0;
 #if BT_LE_ENABLE
-	if (!s_fkey && BTLE_IsOn())
+	if (!s_fkey && BTLE_IsOn()) {
 		v->fkey = BT_IsConnected() || gBtRaw.links ? UI_F_BT : UI_F_BT_WAITS;
+		if (gBtRaw.spare[0] == BT_KIND_PHONES)   /* an app with a headset (classic Bluetooth): the same two states */
+			v->fkey = gBtRaw.links ? UI_F_PHONES : UI_F_PHONES_WAITS;
+	}
 #endif
 	if (!s_fkey && s_news && (v->fkey == UI_F_NONE || (gAppsUptimeMs & 1024u)))   /* both: in turn */
 		v->fkey = UI_F_NEWS;
@@ -892,6 +896,11 @@ static void main_view(UiMain_t *v)
 	/* while dual watch looks at the other side, gVfo is that side's; the active side is in s_side[] */
 	side_view(&v->side[s_active], s_active, s_peek ? &s_side[s_active].vfo : &gVfo, s_mr, s_ch, s_ch_name);
 	side_view(&v->side[other], other, &o->vfo, o->mr, o->ch, o->name);
+	for (unsigned i = 0; RADIO_IsOff() && i < 2u; i++) {   /* safe mode: said where the frequencies were */
+		UiSide_t *u = &v->side[i];
+		copy_text(u->big, "SAFE MODE", sizeof u->big);
+		u->name_freq = u->channel_name = u->rx_only = false;
+	}
 	v->active = s_active;
 	if (!s_peek || s_peek_held) {
 		UiSide_t *u = &v->side[tuned];
@@ -1753,16 +1762,34 @@ static int channel_write(int n)
 
 #if SETTINGS_ENABLE_SAVE
 /* A channel's change not written yet. A held key steps a setting about ten times a second, and each write can erase the
- * 4 KB sector of 128 channels: the record waits here until no key is held (save_tick), or until a channel is loaded.
- * In .ram2 (.bss is full), which is not cleared at start-up: APP_Init clears it. */
-static struct { bool due; uint16_t n; Channel_t c; } s_chan __attribute__((section(".ram2.chan")));
+ * 4 KB sector of 128 channels: the change waits here until no key is held (save_tick), or until a channel is loaded.
+ * Only what the keys change is held, not the name: .ram2 has no room for a whole record (.bss is full). .ram2 is not
+ * cleared at start-up: APP_Init clears it. */
+#define CHAN_HEAD offsetof(Channel_t, name)
+static struct { bool due; uint8_t mode_idx; uint16_t n; uint8_t head[CHAN_HEAD]; } s_chan __attribute__((section(".ram2.chan")));
+
+/* channel n as it will be: what is in the flash, with a change still waiting on top */
+static bool channel_read(uint16_t n, Channel_t *c)
+{
+	if (!CHANNEL_Load(n, c))
+		return false;
+	if (s_chan.due && s_chan.n == n) {
+		for (unsigned i = 0; i < CHAN_HEAD; i++)
+			((uint8_t *)c)[i] = s_chan.head[i];
+		c->mode_idx = s_chan.mode_idx;
+	}
+	return true;
+}
 
 static void channel_flush(void)
 {
+	Channel_t c;
+
 	if (!s_chan.due)
 		return;
+	if (channel_read(s_chan.n, &c))
+		(void)CHANNEL_Save(s_chan.n, &c);
 	s_chan.due = false;
-	(void)CHANNEL_Save(s_chan.n, &s_chan.c);
 }
 #endif
 
@@ -1778,9 +1805,7 @@ static void channel_keep_as(bool power)
 		return;
 	if (s_chan.due && s_chan.n != (uint16_t)s_ch)
 		channel_flush();
-	if (s_chan.due)
-		c = s_chan.c;
-	else if (!CHANNEL_Load((uint16_t)s_ch, &c))
+	if (!channel_read((uint16_t)s_ch, &c))
 		return;
 	if (power) {                         /* POWER: HIGH, LOW or OFF (receive only: tx 0; back on, it transmits on rx) */
 		c.low_power = gVfo.power == POWER_LOW;
@@ -1796,7 +1821,9 @@ static void channel_keep_as(bool power)
 	c.step = gVfo.step;
 	c.squelch = gVfo.squelch;
 	s_chan.n = (uint16_t)s_ch;
-	s_chan.c = c;
+	for (unsigned i = 0; i < CHAN_HEAD; i++)
+		s_chan.head[i] = ((const uint8_t *)&c)[i];
+	s_chan.mode_idx = c.mode_idx;
 	s_chan.due = true;
 	if (s_key_held == KEY_INVALID)
 		channel_flush();
@@ -2688,6 +2715,7 @@ void APP_Scan(int dir)
 }
 
 int  APP_Scanning(void) { return !SCAN_Active() ? 0 : SCAN_Holding() ? 2 : 1; }
+const char *APP_Dtmf(void) { return s_dtmf; }   /* dtmf_tick's: what the main screen's bottom line shows (app/menu.h) */
 bool APP_IsHome(void) { return home_open(); }
 
 /* The squelch held open while the key just pressed stays down (eq_tick ends it at the let-go): an app's MONITOR key */
@@ -3178,13 +3206,16 @@ static const AppDef_t *s_bg, *s_leaving;
 static void          (*s_bg_tick)(bool run);
 static uint8_t         s_bg_again;       /* the app that lost its RAM: started again when that is free */
 static bool            s_bg_runs;
+static uint8_t         s_boot_id;        /* to start once after power-on (APP_AtBoot) */
+static const AppDef_t *s_boot_app;       /* ... while its enter() runs */
+static bool            s_bg_held;       /* more than BG_RAM: kept where it is, until an app needs that RAM */
 static uint32_t        s_bg_ram[BG_RAM / 4u];
 
 static void bg_swap(void)
 {
 	const ModHead_t *h = MODULES_HeadOf(s_bg);
 
-	if (s_bg_mode)
+	if (s_bg_mode || s_bg_held)
 		return;
 	uint32_t *p = (uint32_t *)(uintptr_t)(h->data_start & ~3u), *e = (uint32_t *)(uintptr_t)h->bss_end, *k = s_bg_ram;
 
@@ -3240,6 +3271,15 @@ void APP_BackgroundEnd(void)
 
 const AppDef_t *APP_BackgroundDef(void) { return s_bg; }
 
+int APP_AtBoot(int set)
+{
+	uint8_t id = MODULES_Id(s_boot_app ? s_boot_app : s_app);
+
+	if (id && (set > 0 || (!set && HOME_Boot() == id)))
+		HOME_SetBoot(set ? id : 0);
+	return (id && HOME_Boot() == id) | (s_boot_app ? 2 : 0);
+}
+
 void APP_Evicted(const AppDef_t *a)
 {
 	if (s_bg == a)
@@ -3268,8 +3308,9 @@ bool APP_Background(void (*tick)(bool run))
 {
 	const ModHead_t *h = MODULES_HeadOf(s_leaving);
 
-	if (s_bg || !h || (!s_bg_mode && h->bss_end - (h->data_start & ~3u) > BG_RAM))
+	if (s_bg || !h)
 		return false;
+	s_bg_held = !s_bg_mode && h->bss_end - (h->data_start & ~3u) > BG_RAM;
 	s_bg = s_leaving;
 	s_bg_tick = tick;
 	s_bg_runs = true;
@@ -3338,7 +3379,7 @@ static void find_free(const AppDef_t *but)
 
 	if (f && f != but)
 		f->leave();
-	if (but && !bt_app(but))
+	if (but && (but == s_bg || !bt_app(but)))   /* reopened from the background: its links are its own, kept */
 		return;
 	bg_run(false);
 #if MON_ENABLE
@@ -3372,7 +3413,7 @@ static void mode_tick(void)
 {
 	uint16_t want = s_mode[s_active];
 	bool ok = want && !s_app && !s_paused && !BCAST_On() && !gVfo.wfm && RADIO_State() != RADIO_TX && !SCAN_Active() && !s_tscan
-	          && !s_dw_runs && !s_peek;
+	          && !s_dw_runs && !s_peek && !CRASH_Safe();   /* a mode starts by itself: not on a safe start (issue 186) */
 	const AppDef_t *a;
 	const char *why;
 
@@ -3391,7 +3432,7 @@ static void mode_tick(void)
 	if (!want)
 		s_mode_why = 0;
 	else if (!s_app && !s_paused && RADIO_State() != RADIO_TX)   /* what keeps it off for longer than a moment */
-		mode_why(SCAN_Active() || s_tscan ? "MODE OFF: SCANNING" : gVfo.wfm || BCAST_On() ? "MODE OFF: FM RADIO" : s_mode_why);
+		mode_why(SCAN_Active() || s_tscan ? "MODE OFF: SCANNING" : gVfo.wfm || BCAST_On() ? "MODE OFF: FM RADIO" : CRASH_Safe() ? "MODE OFF: SAFE START" : s_mode_why);
 	if (!ok || s_mode_run || (s_mode_try && gAppsUptimeMs - s_mode_try < 3000u))
 		return;
 	s_mode_try = gAppsUptimeMs ? gAppsUptimeMs : 1u;
@@ -3480,6 +3521,14 @@ static void app_open(const AppDef_t *a)
 		s_news = 0;
 	if (s_bg_again && s_bg_again == MODULES_Id(a))
 		s_bg_again = 0;
+	if (s_bg && s_bg != a && s_bg_held) {          /* one kept in place ends when this one's RAM is the same */
+		const ModHead_t *n = MODULES_HeadOf(a), *o = MODULES_HeadOf(s_bg);
+
+		if (n && o && n->data_start < o->bss_end && o->data_start < n->bss_end) {
+			APP_BackgroundEnd();
+			s_bg_again = 0;              /* what it held (a connection, say) is gone: not started on its own */
+		}
+	}
 	if (s_bg == a) {                     /* as it was left */
 		bg_swap();
 		s_bg = 0;
@@ -3538,6 +3587,10 @@ static uint32_t s_pair_ms;               /* gAppsUptimeMs when pairing mode ends
 /* BLUETOOTH in the menu. On: a phone can pair for two minutes; after that the link is for those that have */
 static void bt_switch(void)
 {
+	if (RADIO_IsOff()) {                 /* safe mode: the setting is kept, and applies at the next start */
+		note("ON NEXT START", COLOR_INFO);
+		return;
+	}
 	gMonBt = s_bt_on;
 	BT_SetPairable(s_bt_on);
 	s_pair_ms = gAppsUptimeMs + PAIR_MS;
@@ -3606,10 +3659,16 @@ static void bg_tick(void)
 		bg_run(!taken);
 	else if (s_bg_again && !s_app && !taken) {
 		const AppDef_t *a = MODULES_Find(s_bg_again);
+		bool boot = s_bg_again == s_boot_id;
+
 		s_bg_again = 0;
+		s_boot_id = 0;
 		if (a && (a = app_ready(a)) != 0) {
 			MODULES_Open(a);
+			APPDATA_Open(a);             /* its settings */
+			s_boot_app = boot ? a : 0;
 			a->enter();
+			s_boot_app = 0;
 			app_leave(a);
 		}
 	}
@@ -4749,7 +4808,10 @@ void APP_Init(void)
 	/* The screen's colors (ui/theme.c): the record, or the defaults when EXIT is held at power-on, which is the
 	 * way back from a record that cannot be read. Scanned here, as the key test does, because this is before the
 	 * main loop. */
-	s_home_skip = KEYBOARD_Poll() == KEY_EXIT || CRASH_Safe();   /* the way back from a home app that misbehaves */
+	bool safe_mode = KEYBOARD_Poll() == KEY_EXIT;   /* EXIT held at power-on: a safe start, and the radio off below */
+	if (safe_mode)
+		CRASH_ForceSafe();
+	s_home_skip = CRASH_Safe();          /* the way back from a home app that misbehaves */
 	THEME_Init(s_xf_ok && KEYBOARD_Poll() != KEY_EXIT);   /* and with it the two fonts (ui/userfont.c) */
 	SHELF_Init();
 	MODULES_Reshelve();
@@ -4758,6 +4820,8 @@ void APP_Init(void)
 		mode_load();
 		batcal_load();
 		HOME_Load();
+		s_boot_id = CRASH_Safe() ? 0 : HOME_Boot();
+		s_bg_again = s_boot_id;
 	}
 	if (s_xf_ok) {
 		uint8_t *cal = gScratch;         /* copied by CALIB_Set; nothing has the scratch RAM yet at power-on */
@@ -4769,6 +4833,8 @@ void APP_Init(void)
 	ADC_Init();
 	BATTERY_Set(ADC_Read(ADC_CH_BATTERY, 8));
 	RADIO_Init();
+	if (safe_mode)
+		RADIO_Off();                     /* no receive, no transmit until the next start */
 	start_from_stock();
 	{
 		/* "LOAD S1 V1 X1": settings log, VFO log, our extra bytes (channel numbers, volume) found at start-up */
@@ -4780,8 +4846,8 @@ void APP_Init(void)
 		for (unsigned i = 0; i < 6; i++)
 			nf[13 + i] = "0123456789ABCDEF"[(xf_id >> (20 - 4 * i)) & 15u];
 		note(s_xf_ok ? m : nf, s_xf_ok ? COLOR_DIM : COLOR_TX);
-		if (CRASH_Safe())                /* restarted early twice in a row: nothing starts by itself this time */
-			note("SAFE START", COLOR_TX);
+		if (CRASH_Safe())                /* EXIT held, or restarted early twice in a row: nothing starts by itself */
+			note(safe_mode ? "SAFE MODE: RX/TX OFF" : "SAFE START", COLOR_TX);
 		else if (CRASH_Restarted())
 			note(CRASH_Text(), COLOR_WARN);
 	}
@@ -5442,7 +5508,7 @@ static void bc_tick(void)
 			s_bc_wait = 0;
 		s_bc_last[s_active] = f;
 	}
-	want = bc_mode(&gVfo) && !s_peek && s_screen != SCREEN_APP && !SCAN_Active() && !s_tscan
+	want = bc_mode(&gVfo) && !s_peek && s_screen != SCREEN_APP && !SCAN_Active() && !s_tscan && !RADIO_IsOff()
 	       && RADIO_State() != RADIO_TX && gVfo.freq != s_bc_fail;
 	if (!want) {
 		if (BCAST_On())

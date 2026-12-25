@@ -223,6 +223,10 @@ fn SYS_Feature
 fn APP_TimerGet
 fn BK4819_SetFrequency
 fn RADIO_TxPitch
+fn BT_HciSend
+fn BT_ClassicLink
+fn FMRX_Mirror
+fn APP_AtBoot
 var gAppTickMs 4 125
 var gAppsUptimeMs 4 125
 var gAppsTune 4 125

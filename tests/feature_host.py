@@ -42,7 +42,7 @@ def main():
     # the entry keeps the place app code calls, and the baseline has it (the release step was run)
     fns = [ln.split()[1].partition('=')[0] for ln in read('src', 'module', 'modules.def').splitlines()
            if ln.startswith('fn ')]
-    rc |= ok(len(fns) == 212 and fns[208] == 'SYS_Feature', 'modules.def: SYS_Feature keeps its place (entry 208)')
+    rc |= ok(len(fns) == 216 and fns[208] == 'SYS_Feature', 'modules.def: SYS_Feature keeps its place (entry 208)')
     base = [ln.split()[1] for ln in read('tools', 'api.baseline').splitlines() if ln.startswith('fn ')]
     rc |= ok(base == fns, 'api.baseline: the release with SYS_Feature is written (%d functions)' % len(fns))
 

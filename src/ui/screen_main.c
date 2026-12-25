@@ -7,6 +7,7 @@
 #include "ui/theme.h"
 #include "ui/userfont.h"
 #include "ui/font9x12.h"
+#include "ui/font.h"
 #include "ui/font6x6.h"
 
 #define BAR_H     11u
@@ -52,10 +53,8 @@ char *UI_FormatFreq(char *b, uint32_t f)
  * after it and a 3-pixel gap. */
 static uint8_t pill_on(uint8_t x, uint8_t y, const char *text, uint16_t fill, uint16_t around)
 {
-	uint8_t n = 0, w;
+	uint8_t n = (uint8_t)FONT_Length(text), w;
 
-	while (text[n])
-		n++;
 	w = (uint8_t)(6 * n + 3);
 	if (x + w > LCD_WIDTH)
 		return x;
@@ -166,14 +165,7 @@ static uint16_t freq_color(const UiSide_t *s, bool active)
 	return active ? COLOR_TEXT : COLOR_DIM;
 }
 
-static unsigned length(const char *s)
-{
-	unsigned n = 0;
-
-	while (s[n])
-		n++;
-	return n;
-}
+static unsigned length(const char *s) { return FONT_Length(s); }
 
 static uint8_t compact_tag(const char *s, uint8_t x, uint8_t y, uint16_t color, uint8_t limit, uint8_t gap)
 {
@@ -516,10 +508,8 @@ static void draw_side(const UiMain_t *v, uint8_t n, bool full)
 #define MIC_SEGS UI_MIC_SEGS
 static uint8_t mic_x(const char *text)
 {
-	unsigned n = 0;
+	unsigned n = FONT_Length(text);
 
-	while (text[n])
-		n++;
 	return (uint8_t)(6u * n + (LCD_WIDTH - 6u * n - MIC_SEGS * 3u) / 2u);
 }
 

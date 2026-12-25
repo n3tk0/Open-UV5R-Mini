@@ -79,6 +79,7 @@ void CRASH_CleanOff(void)
 
 bool CRASH_Restarted(void) { return s_restarted; }
 bool CRASH_Safe(void) { return s_safe; }
+void CRASH_ForceSafe(void) { s_safe = true; }
 
 const char *CRASH_Text(void)
 {

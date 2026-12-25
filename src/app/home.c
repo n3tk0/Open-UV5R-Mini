@@ -1,6 +1,6 @@
 /* Open-UV5R-Mini: the home app. See app/home.h.
  * The record, 32 bytes at 0xA940 (after BATT CAL): 'H', the home app's id, up to HOME_SEEN ids already asked about,
- * then 0x5A + the sum of what is before. */
+ * the id of the app started at power-on (0: none), then 0x5A + the sum of what is before. */
 #include "app/home.h"
 #include "driver/extflash.h"
 #include "module/loader.h"
@@ -8,7 +8,8 @@
 #include "store/settings.h"
 
 #define AT        (STORE_LO + 10u * 32u)
-#define HOME_SEEN 29u
+#define HOME_SEEN 28u
+#define BOOT_AT   (CHANNEL_SIZE - 2u)
 
 static uint8_t s_rec[CHANNEL_SIZE];
 
@@ -44,6 +45,18 @@ void HOME_Load(void)
 }
 
 uint8_t HOME_Get(void) { return s_rec[0] == 'H' ? s_rec[1] : 0; }
+
+uint8_t HOME_Boot(void) { return s_rec[0] == 'H' ? s_rec[BOOT_AT] : 0; }
+
+void HOME_SetBoot(uint8_t id)
+{
+	if (s_rec[0] != 'H')
+		clear();
+	if (s_rec[BOOT_AT] != id) {
+		s_rec[BOOT_AT] = id;
+		save();
+	}
+}
 
 void HOME_Set(uint8_t id)
 {

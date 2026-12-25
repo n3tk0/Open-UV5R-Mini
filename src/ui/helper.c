@@ -11,17 +11,26 @@
 
 static void draw_char(char c, uint8_t x, uint8_t y, uint16_t fg, uint16_t bg, uint8_t scale)
 {
+#if CORE_BUILD                            /* the core's own letters: it is never patched, so it stays as it was */
 	if (c >= 'a' && c <= 'z')
 		c -= 'a' - 'A';
 	if (c < FONT_FIRST || c > FONT_LAST)
 		c = '?';
+	const uint8_t *glyph = gFont5x7[c - FONT_FIRST];
+#else
+	unsigned char u = (unsigned char)c;   /* folded already (FONT_Next) */
+	const uint8_t *glyph = u <= FONT_LAST ? gFont5x7[u - FONT_FIRST] : gFont5x7Latin[u - FONT_LATIN_FIRST];
+#endif
 #if !CORE_BUILD
 	uint8_t  sw, sh;
-	const uint8_t *sg = UFONT_SysGlyph(c, &sw, &sh);   /* a slot used as the system font, if any */
+	const uint8_t *sg = u <= FONT_LAST ? UFONT_SysGlyph(u, &sw, &sh) : 0;   /* a slot used as the system font, if any: no accents in it */
 #endif
-	const uint8_t *glyph = gFont5x7[c - FONT_FIRST];
-#if MON_ENABLE
-	MON_Char(c, x, y, scale);            /* what the screen says, for the PC (!screen) */
+#if MON_ENABLE                           /* what the screen says, for the PC (!screen) */
+#if CORE_BUILD
+	MON_Char(c, x, y, scale);
+#else
+	MON_Char(FONT_Plain(u), x, y, scale);
+#endif
 #endif
 
 #if !CORE_BUILD
@@ -56,7 +65,11 @@ static void draw_char(char c, uint8_t x, uint8_t y, uint16_t fg, uint16_t bg, ui
 uint8_t UI_PrintString(const char *str, uint8_t x, uint8_t y, uint16_t fg, uint16_t bg, uint8_t scale)
 {
 	while (*str && x + 6 * scale <= LCD_WIDTH) {
+#if CORE_BUILD
 		draw_char(*str++, x, y, fg, bg, scale);
+#else
+		draw_char((char)FONT_Next(&str), x, y, fg, bg, scale);
+#endif
 		x += 6 * scale;
 	}
 	return x;
@@ -77,6 +90,7 @@ void UI_DrawIcon(const Icon_t *icon, uint8_t x, uint8_t y, uint16_t fg, uint16_t
 
 uint8_t UI_PrintPadded(const char *str, uint8_t x, uint8_t y, uint16_t fg, uint16_t bg, uint8_t width)
 {
+#if CORE_BUILD
 	char p[22];
 	uint8_t i = 0;
 
@@ -85,6 +99,22 @@ uint8_t UI_PrintPadded(const char *str, uint8_t x, uint8_t y, uint16_t fg, uint1
 	for (; i < width && i < sizeof p - 1; i++)
 		p[i] = ' ';
 	p[i] = 0;
+#else
+	char p[21 * 2 + 1];                   /* 21 characters, an accented one two bytes */
+	unsigned i = 0, n = 0;
+
+	if (width > 21)
+		width = 21;
+	while (n < width && *str) {
+		unsigned char c = FONT_Next(&str);   /* folded: back as one byte, which reads the same */
+
+		p[i++] = (char)c;
+		n++;
+	}
+	while (n++ < width)
+		p[i++] = ' ';
+	p[i] = 0;
+#endif
 	return UI_PrintString(p, x, y, fg, bg, 1);
 }
 

@@ -27,7 +27,13 @@
 #define LE_ADV        (1 << 2)
 #define LE_SCAN       (1 << 3)
 
-const int config_btctler_modules = BT_MODULE_LE;
+#ifndef BT_CLASSIC_ENABLE
+#define BT_CLASSIC_ENABLE 0
+#endif
+/* ENABLE_BT_CLASSIC: classic (BR/EDR) in the controller, and the standard HCI interface that an app drives it with (BT_HciSend). Off, the
+ * library drops classic at link time. The controller's own host interface stays (hci_standard 0), as for BLE: BT_HciSend (bt_le.c)
+ * turns an app's standard HCI packets into the library's direct calls. Not tried on a radio (docs/BLUETOOTH-CLASSIC.md). */
+const int config_btctler_modules = BT_MODULE_LE | (BT_CLASSIC_ENABLE ? 1 : 0);
 const int config_btctler_mode = BT_NORMAL;
 const int config_btctler_hci_standard = 0;
 /* features: const, so that the linker drops everything else of LE (27 KB: LE 5's advertising and more, 2026-11-30). Roles and links are
@@ -274,7 +280,7 @@ void spi_cache_way_switch(uint8_t way) { (void)way; }
 /* ------------------------------------------------------------------ logs: every tag off (JieLi's log_print is quiet anyway) */
 const uint8_t log_tag_const_c_BL = 0;
 const uint8_t log_tag_const_d_Analog = 0;
-const uint8_t log_tag_const_d_BL = 0;
+const uint8_t log_tag_const_d_BL = BT_CLASSIC_ENABLE;
 const uint8_t log_tag_const_d_LE_BB = 0;
 const uint8_t log_tag_const_d_LL = 0;
 const uint8_t log_tag_const_d_LL_AFH = 0;
@@ -283,7 +289,7 @@ const uint8_t log_tag_const_d_LMP = 0;
 const uint8_t log_tag_const_d_TWS = 0;
 const uint8_t log_tag_const_d_TWS_LMP = 0;
 const uint8_t log_tag_const_e_Analog = 0;
-const uint8_t log_tag_const_e_BL = 0;
+const uint8_t log_tag_const_e_BL = BT_CLASSIC_ENABLE;
 const uint8_t log_tag_const_e_HCI_LL5 = 0;
 const uint8_t log_tag_const_e_HCI_STD = 0;
 const uint8_t log_tag_const_d_HCI_STD = 0;
@@ -304,13 +310,13 @@ const uint8_t log_tag_const_e_LL_RL = 0;
 const uint8_t log_tag_const_e_LL_S = 0;
 const uint8_t log_tag_const_e_LL_SCAN = 0;
 const uint8_t log_tag_const_e_LL_WL = 0;
-const uint8_t log_tag_const_e_LMP = 0;
+const uint8_t log_tag_const_e_LMP = BT_CLASSIC_ENABLE;
 const uint8_t log_tag_const_i_AES = 0;
 const uint8_t log_tag_const_i_Analog = 0;
-const uint8_t log_tag_const_i_BL = 0;
+const uint8_t log_tag_const_i_BL = BT_CLASSIC_ENABLE;
 const uint8_t log_tag_const_i_HCI_LL = 0;
 const uint8_t log_tag_const_i_HCI_LL5 = 0;
-const uint8_t log_tag_const_i_HCI_LMP = 0;
+const uint8_t log_tag_const_i_HCI_LMP = BT_CLASSIC_ENABLE;
 const uint8_t log_tag_const_i_HCI_STD = 0;
 const uint8_t log_tag_const_i_LE5_BB = 0;
 const uint8_t log_tag_const_i_LE_BB = 0;
@@ -330,7 +336,7 @@ const uint8_t log_tag_const_i_LL_RL = 0;
 const uint8_t log_tag_const_i_LL_S = 0;
 const uint8_t log_tag_const_i_LL_SCAN = 0;
 const uint8_t log_tag_const_i_LL_WL = 0;
-const uint8_t log_tag_const_i_LMP = 0;
+const uint8_t log_tag_const_i_LMP = BT_CLASSIC_ENABLE;
 const uint8_t log_tag_const_i_RF = 0;
 const uint8_t log_tag_const_i_TWS = 0;
 const uint8_t log_tag_const_i_TWS_LMP = 0;
@@ -368,16 +374,148 @@ char *strcpy(char *d, const char *s)
 /* ------------------------------------------------------------------ classic Bluetooth and pairing: never used here */
 /* The library refers to these from its classic (BR/EDR), TWS and pairing code. Our settings (config_*: BLE only, no
  * connections) never run that code; the stand-ins only let it link, and refuse if ever called. */
+#if BT_CLASSIC_ENABLE
+/* JieLi's lbuf: the packet buffers of classic's ACL pools (link_bulk: acl_tx_pool, acl_rx_pool). Our own small version of the SDK's
+ * (include_lib/system/generic/lbuf.h, closed in the library): a pool is cut into blocks, each with an 8-byte header in front of what
+ * lbuf_alloc returns, first fit, neighbors joined on free. A block counts references (lbuf_inc_ref), freed when the last goes. */
+typedef struct LbHead { uint32_t size; uint32_t magic; } LbHead_t;      /* at the start of the pool: its size in bytes (header and all) */
+typedef struct LbBlk  { uint32_t size; uint16_t ref; uint16_t used; LbHead_t *pool; } LbBlk_t;   /* size: the bytes after this header, a multiple of 4 */
+#define LB_MAGIC 0x4C42554Fu
+
+void *lbuf_init(void *buf, uint32_t len, int align, int priv)
+{
+	uintptr_t a = ((uintptr_t)buf + 3u) & ~(uintptr_t)3u;
+	LbHead_t *h;
+	LbBlk_t *b;
+
+	(void)align; (void)priv;
+	len -= (uint32_t)(a - (uintptr_t)buf);
+	if (!buf || len < sizeof(LbHead_t) + sizeof(LbBlk_t) + 8u)
+		return 0;
+	len &= ~3u;
+	h = (LbHead_t *)a;
+	h->size = len;
+	h->magic = LB_MAGIC;
+	b = (LbBlk_t *)(h + 1);
+	b->size = len - (uint32_t)sizeof(LbHead_t) - (uint32_t)sizeof(LbBlk_t);
+	b->ref = 0;
+	b->used = 0;
+	b->pool = h;
+	return h;
+}
+
+static LbBlk_t *lb_next(LbHead_t *h, LbBlk_t *b)
+{
+	uint8_t *n = (uint8_t *)b + sizeof(LbBlk_t) + b->size;
+
+	return n < (uint8_t *)h + h->size ? (LbBlk_t *)n : 0;
+}
+
+void *lbuf_alloc(void *hp, uint32_t len)
+{
+	LbHead_t *h = hp;
+	uint32_t n = (len + 3u) & ~3u;
+
+	if (!h || h->magic != LB_MAGIC)
+		return 0;
+	if (!n)
+		n = 4;
+	for (LbBlk_t *b = (LbBlk_t *)(h + 1); b; b = lb_next(h, b)) {
+		if (b->used || b->size < n)
+			continue;
+		if (b->size >= n + sizeof(LbBlk_t) + 8u) {
+			LbBlk_t *r = (LbBlk_t *)((uint8_t *)b + sizeof(LbBlk_t) + n);
+
+			r->size = b->size - n - (uint32_t)sizeof(LbBlk_t);
+			r->ref = 0;
+			r->used = 0;
+			r->pool = h;
+			b->size = n;
+		}
+		b->used = 1;
+		b->ref = 1;
+		return b + 1;
+	}
+	return 0;
+}
+
+int lbuf_free(void *p)
+{
+	LbBlk_t *b = p ? (LbBlk_t *)p - 1 : 0;
+	LbHead_t *h = b ? b->pool : 0;
+
+	if (!h || h->magic != LB_MAGIC)
+		return 0;
+	if (!b->used)
+		return 0;
+	if (b->ref > 1u) {
+		b->ref--;
+		return 0;
+	}
+	b->used = 0;
+	b->ref = 0;
+	for (LbBlk_t *c = (LbBlk_t *)(h + 1); c; c = lb_next(h, c)) {       /* join free neighbors */
+		LbBlk_t *n;
+
+		while (!c->used && (n = lb_next(h, c)) != 0 && !n->used)
+			c->size += (uint32_t)sizeof(LbBlk_t) + n->size;
+	}
+	return 1;
+}
+
+void lbuf_inc_ref(void *p) { LbBlk_t *b = (LbBlk_t *)p - 1; if (p && b->used) b->ref++; }
+int  lbuf_free_check(void *p, uint32_t m) { (void)p; (void)m; return 0; }
+uint32_t lbuf_real_size(void *p) { return p ? ((LbBlk_t *)p - 1)->size : 0; }
+void *lbuf_realloc(void *p, int len)         /* only smaller: the block keeps its place */
+{
+	return p && (uint32_t)len <= ((LbBlk_t *)p - 1)->size ? p : 0;
+}
+
+uint32_t lbuf_free_space(void *hp)
+{
+	LbHead_t *h = hp;
+	uint32_t m = 0;
+
+	if (h && h->magic == LB_MAGIC)
+		for (LbBlk_t *b = (LbBlk_t *)(h + 1); b; b = lb_next(h, b))
+			if (!b->used && b->size > m)
+				m = b->size;
+	return m;
+}
+
+int lbuf_avaliable(void *h, int n) { return lbuf_free_space(h) >= (uint32_t)n; }
+
+void lbuf_state(void *hp, void *sp)
+{
+	LbHead_t *h = hp;
+	struct { uint32_t avaliable, fragment, max_continue_len; int num; } *s = sp;
+
+	s->avaliable = s->fragment = s->max_continue_len = 0;
+	s->num = 0;
+	if (h && h->magic == LB_MAGIC)
+		for (LbBlk_t *b = (LbBlk_t *)(h + 1); b; b = lb_next(h, b))
+			if (!b->used) {
+				s->avaliable += b->size;
+				s->num++;
+				s->fragment++;
+				if (b->size > s->max_continue_len)
+					s->max_continue_len = b->size;
+			}
+}
+void  lbuf_dump(void *h) { (void)h; }
+#else
 void *lbuf_init(void *buf, uint32_t len, int align, int priv) { (void)buf; (void)len; (void)align; (void)priv; return 0; }
 void *lbuf_alloc(void *h, uint32_t len) { (void)h; (void)len; return 0; }
 void *lbuf_realloc(void *p, int len) { (void)p; (void)len; return 0; }
-void  lbuf_free(void *p) { (void)p; }
+int   lbuf_free(void *p) { (void)p; return 0; }
+void  lbuf_inc_ref(void *p) { (void)p; }
 int   lbuf_free_check(void *p, uint32_t m) { (void)p; (void)m; return 0; }
 uint32_t lbuf_free_space(void *h) { (void)h; return 0; }
 int   lbuf_avaliable(void *h, int n) { (void)h; (void)n; return 0; }
 uint32_t lbuf_real_size(void *p) { (void)p; return 0; }
 void  lbuf_state(void *h, void *s) { (void)h; (void)s; }
 void  lbuf_dump(void *h) { (void)h; }
+#endif
 int   trim(void *p, int n) { (void)p; (void)n; return 0; }
 int   irq_read(uint32_t i) { (void)i; return 0; }
 int   bi_initialize(void *a, int n) { (void)a; (void)n; return -1; }

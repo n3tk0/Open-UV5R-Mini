@@ -91,8 +91,8 @@ def main():
     # no new fn: the broker is behind SYS_Feature
     fns = [ln.split()[1].partition('=')[0] for ln in read('src', 'module', 'modules.def').splitlines()
            if ln.startswith('fn ')]
-    ok(len(fns) == 212 and fns[208] == 'SYS_Feature',
-       'modules.def: 212 functions, SYS_Feature at its place (%d)' % len(fns))
+    ok(len(fns) == 216 and fns[208] == 'SYS_Feature',
+       'modules.def: 216 functions, SYS_Feature at its place (%d)' % len(fns))
 
     # mutation: PB10 in the allow table must make the pin test fail
     copy = os.path.join(OUT, 'io_mut.c')

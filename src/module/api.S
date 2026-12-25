@@ -424,6 +424,14 @@
 	goto BK4819_SetFrequency
 	.balign 4
 	goto RADIO_TxPitch
+	.balign 4
+	goto BT_HciSend
+	.balign 4
+	goto BT_ClassicLink
+	.balign 4
+	goto FMRX_Mirror
+	.balign 4
+	goto APP_AtBoot
 /* a function this build leaves out: a module calling it gets 0 back */
 	.section .text.api_none,"ax"
 	.weak APPS_FormatMhz
@@ -846,5 +854,13 @@ APP_TimerGet:
 BK4819_SetFrequency:
 	.weak RADIO_TxPitch
 RADIO_TxPitch:
+	.weak BT_HciSend
+BT_HciSend:
+	.weak BT_ClassicLink
+BT_ClassicLink:
+	.weak FMRX_Mirror
+FMRX_Mirror:
+	.weak APP_AtBoot
+APP_AtBoot:
 	r0 = 0
 	rts

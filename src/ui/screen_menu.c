@@ -1,4 +1,5 @@
 /* Open-UV5R-Mini: the menu screen. See ui/screen_menu.h. */
+#include "ui/font.h"
 #include "ui/screen_menu.h"
 #include "driver/st7735s.h"
 #include "ui/helper.h"
@@ -14,14 +15,6 @@
 #define MENU_RULE_Y    98                  /* the line under the list */
 #define MENU_VALUE_Y   99                  /* the value, with the note's line under it */
 #define MENU_VALUE_H   29                  /* down to the bottom of the panel */
-
-static unsigned text_len(const char *s)
-{
-	unsigned n = 0;
-	while (s && s[n])
-		n++;
-	return n;
-}
 
 /* A 32-bit hash of a text, to tell whether what the app asks for is still what was drawn. hash_add goes on from a hash
  * already begun, which is how two texts are made into one hash.
@@ -100,14 +93,14 @@ void UI_MenuDraw(const UiMenu_t *m, bool full)
 				               sel ? COLOR_TEXT : m->hidden[r] ? COLOR_WARN : COLOR_DIM, bg, 1);
 			UI_PrintString(m->name[r] ? m->name[r] : "", m->num[r] ? 22 : 6, y, COLOR_TEXT, bg, 1);   /* no number: from the left */
 			if (m->right[r])
-				UI_PrintString(m->right[r], (uint8_t)(125 - 6 * text_len(m->right[r])), y,
+				UI_PrintString(m->right[r], (uint8_t)(125 - 6 * FONT_Length(m->right[r])), y,
 				               sel ? COLOR_TEXT : COLOR_DIM, bg, 1);
 		}
 	}
 
 	/* The value of the selected row, large if it fits, and the note under it */
 	if (value_again) {
-		unsigned len = text_len(value);
+		unsigned len = FONT_Length(value);
 		uint16_t fg = m->warn ? COLOR_TX : m->edit ? COLOR_RX : COLOR_WARN;
 		uint8_t up = *note ? 5 : 0;
 
@@ -124,7 +117,7 @@ void UI_MenuDraw(const UiMenu_t *m, bool full)
 				ST7735S_FillRect((uint8_t)(x + 6 * m->cursor), 119, 5, 1, COLOR_TEXT);
 		}
 		if (up) {
-			len = text_len(note);
+			len = FONT_Length(note);
 			UI_PrintString(note, (uint8_t)(len < 21 ? (128 - 6 * len) / 2 : 0), 119, COLOR_DIM, COLOR_BG, 1);
 		}
 	}

@@ -7,6 +7,8 @@
 
 void        HOME_Load(void);              /* at power-on, once the external flash answered */
 uint8_t     HOME_Get(void);               /* the app's id, 0: the normal main screen */
+uint8_t     HOME_Boot(void);              /* the app started in the background at power-on (APP_AtBoot), 0: none */
+void        HOME_SetBoot(uint8_t id);
 void        HOME_Set(uint8_t id);         /* 0 or the id of an app that can be one */
 bool        HOME_Asked(uint8_t id);       /* "SET AS HOME?" was answered for it */
 void        HOME_MarkAsked(uint8_t id);

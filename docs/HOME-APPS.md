@@ -53,6 +53,7 @@ The system asks the `SET AS HOME?` question, not the app. An app cannot make its
 | `keylock` | the key lock, as `*` held does it (the padlock shows in the top bar) |
 | `open` | the radio's own menu at a section (by name) and a row: any app: it returns `APPS_EXIT` after calling it, the menu opens there, and for a home app leaving the menu comes back to it. REGION, TX LOCK and HOME APP are refused |
 | `monitor` | the squelch open while the key just pressed stays down. SIMPLE HOME uses it for `=`, with no hold time |
+| `dtmf` | revision 2: the DTMF heard on receive, as the main screen's bottom line shows it, `""` after the hang time. LOCKEE shows a PTT-ID heard with it |
 
 ### What the app does
 

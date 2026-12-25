@@ -140,6 +140,7 @@ static uint16_t s_cw_sig_ms;             /* left of the time the chip's squelch 
 static void beep_end(void);
 static void roger_tick(void);
 static bool     s_probe;       /* the spectrum has the receiver (RADIO_ProbeBegin) */
+static bool     s_off;         /* safe mode (RADIO_Off) */
 
 static void rx_squelch_reset(void)
 {
@@ -153,7 +154,7 @@ static void rx_squelch_reset(void)
 
 static void audio(bool open)
 {
-	if (s_mute_ms || s_parked)
+	if (s_mute_ms || s_parked || s_off)
 		open = false;
 	BK4819_SetAF(open && !s_cut ?
 		(s_overlay || gVfo.mod == MOD_USB ? BK4819_AF_BB2 : RADIO_IsAm() ? BK4819_AF_AM : BK4819_AF_FM) :
@@ -251,7 +252,7 @@ void RADIO_Apply(void)
 		gVfo.freq = FREQ_MAX;
 	if (!FREQ_OK(gVfo.freq))
 		gVfo.freq = gVfo.freq - FREQ_GAP_LO < FREQ_GAP_HI - gVfo.freq ? FREQ_GAP_LO : FREQ_GAP_HI;
-	if (s_cw_tx.active || s_state == RADIO_TX || s_parked)
+	if (s_cw_tx.active || s_state == RADIO_TX || s_parked || s_off)
 		return;                    /* CW owns its own transitions; parked: gVfo is kept until RADIO_Park(false) */
 	if (s_rx_asleep)
 		s_settle = 4;
@@ -346,6 +347,14 @@ void RADIO_Park(bool on)
 
 bool RADIO_Parked(void) { return s_parked; }
 
+void RADIO_Off(void)
+{
+	RADIO_RxSleep();
+	s_off = true;
+}
+
+bool RADIO_IsOff(void) { return s_off; }
+
 /* The receiver asleep, for the radio's sleep mode: audio off, then the BK4819 off as stock's power saving and
  * F4HWN's sleep do (REG_30 = 0, REG_37 = 0x1D00: BK4819_Sleep). Nothing is heard until RADIO_Apply wakes it. */
 void RADIO_RxSleep(void)
@@ -375,7 +384,7 @@ static uint32_t s_watch_f;                     /* RADIO_ProbeWatch: what it is t
 
 void RADIO_ProbeBegin(void)
 {
-	if (s_state == RADIO_TX)
+	if (s_state == RADIO_TX || s_off)
 		return;
 	if (s_beep_ms)
 		beep_end();
@@ -877,6 +886,8 @@ static const char *tx_refusal(uint32_t f, bool low, bool narrow, bool cw)
 	const char *why;
 	uint8_t bias;
 
+	if (s_off)
+		return "NO TX: SAFE MODE";
 	if (!RADIO_ENABLE_TX)
 		return "TX OFF IN BUILD";
 	if (s_parked)
@@ -1526,7 +1537,7 @@ void RADIO_Beep(uint16_t hz, uint16_t ms)
 	}
 	/* not while transmitting; not while the spectrum probes either: each step turns the receive path on again,
 	 * which with the beep's audio routing played receiver noise (radio, 2026-11-24: "white noise" on UP/DOWN) */
-	if (s_state == RADIO_TX || s_overlay)
+	if (s_state == RADIO_TX || s_overlay || s_off)
 		return;
 	if (gRadioBeepHook && gRadioBeepHook(hz, ms))
 		return;                          /* the MCU's DAC played it (app.c): the BK4819 untouched */

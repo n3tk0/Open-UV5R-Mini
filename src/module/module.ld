@@ -4,7 +4,7 @@ INCLUDE src/module/api.ld
 ENTRY(APP_DEF)
 MEMORY {
   slot (rx)  : ORIGIN = 0x01E52000, LENGTH = 0x25000   /* the modules, and the big run slot of the external flash's apps (map.h MAP_BIG) */
-  ram (rwx)  : ORIGIN = 0x0002A900, LENGTH = 0x14C0
+  ram (rwx)  : ORIGIN = 0x00009000, LENGTH = 0x22DC0   /* the modules' RAM (modules.h), or a resident app's (map.h): the ASSERT below keeps each in its own */
 }
 SECTIONS {
   .head APP_AT : {

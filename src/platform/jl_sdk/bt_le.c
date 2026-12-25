@@ -12,8 +12,10 @@
  * connection as a peripheral for the serial link (BT_Init): connectable advertising under the radio's name (store/name.h) with the Nordic
  * UART Service, whose GATT server is bt/gatt.c. Pairing (bt/smp.h): legacy pairing in pairing mode, passkey on
  * the screen, keys made again from a secret instead of stored. Nothing is written to flash (docs/BLUETOOTH.md). */
+#include "platform/jl_sdk/bt_ctl.h"
 #include <stddef.h>
 #include "bt/bt.h"
+#include "module/map.h"
 #include "bt/gatt.h"
 #include "bt/smp.h"
 #include "driver/flash.h"
@@ -29,11 +31,15 @@
 
 /* ------------------------------------------------------------------ the library's calls we use */
 extern const void *hci_transport_h4_controller_instance(void);
+#if BT_CLASSIC_ENABLE
+#endif
 extern int  btctrler_task_init(const void *transport, const void *config);
 extern void hci_controller_init(void);
 extern void hci_controller_run_loop(void);
 extern void ll_event_handler(int *msg);
 extern void ll_hci_cmd_handler(int *msg);
+#if BT_CLASSIC_ENABLE
+#endif
 extern void hci_controller_destory(void);
 extern void bt_pll_para(uint32_t osc, uint32_t sys, uint8_t low_power, uint8_t xosc);
 extern void bt_max_pwr_set(uint8_t pwr, uint8_t pg_pwr, uint8_t iq_pwr, uint8_t ble_pwr);
@@ -62,6 +68,9 @@ extern int  ll_hci_long_term_key_request_nagative_reply(uint16_t handle);
 /* the controller task's messages (SDK btctrler_task.h: Q_USER + n) */
 #define MSG_LL_EVENT     0x400005
 #define MSG_HCI_CMD_TO_LL 0x400006
+#define MSG_LMP_EVENT     0x400001     /* classic: the controller's own task loop handles these three the same way */
+#define MSG_LMP_HCI_CMD   0x400002
+#define MSG_LMP_CMD_CONN  0x400003
 #define MSG_TASK_READY   0x40000C
 
 /* firmware.ld: the btram region's initialised part (copied from the flash) and its zeroed part */
@@ -331,11 +340,32 @@ static bool event_of(const uint8_t *p, uint16_t size, uint16_t handle)
 	return at + 2u <= size && ((p[at] | p[at + 1u] << 8) & 0x0FFF) == handle;
 }
 
+#if BT_CLASSIC_ENABLE && DEBUGGING
+/* what went between the controller and an app, newest last (read with the cable monitor: gBtTrace, 16 bytes each: the kind (1 command out,
+ * 2 ACL out, 3 ACL in, 4 event in), the length, and the first 14 bytes) */
+volatile uint8_t gBtTrace[16][16] __attribute__((used));
+volatile uint32_t gBtTraceN __attribute__((used));
+void bt_trace(uint8_t kind, const uint8_t *p, uint16_t n)
+{
+	volatile uint8_t *t = gBtTrace[gBtTraceN++ % 16u];
+
+	t[0] = kind;
+	t[1] = (uint8_t)n;
+	for (unsigned i = 0; i < 14u; i++)
+		t[2 + i] = i < n ? p[i] : 0;
+}
+#define BT_TRACE(k, p, n) bt_trace(k, p, n)
+#else
+#define BT_TRACE(k, p, n) ((void)0)
+#endif
+
 int hci_packet_handler(uint8_t type, const uint8_t *packet, uint16_t size)
 {
 	R.events++;
 	gBtLe.events++;
 	stir(packet, size > 16 ? 16 : size);
+	if (type == 2 || (type == 4 && size > 1 && packet[0] != 0x3E && packet[0] != 0x13))
+		BT_TRACE(type == 2 ? 3 : 4, packet, size);
 	if (type == 2) {                     /* ACL data from the phone */
 		if (size >= 2 && s_conn && ((packet[0] | packet[1] << 8) & 0x0FFF) == s_handle)
 			acl_in(packet, size);
@@ -512,10 +542,20 @@ static void serve(void)                  /* the frames received: through the GAT
 }
 
 /* ------------------------------------------------------------------ start and stop */
+/* A resident app's RAM is the top of the Bluetooth heap, only while such an app is loaded (module/loader.c): the rest of
+ * the time the heap has all of it. */
+static bool s_res;
+#if BT_CLASSIC_ENABLE
+static bool s_bredr;                     /* the classic part has been started in this run of the controller */
+#endif
+
 static void ram_setup(void)
 {
 	for (uint8_t *p = __btram_bss_start; p < __btram_bss_end; p++)
 		*p = 0;
+#if BT_CLASSIC_ENABLE
+	BTCTL_Reset();
+#endif
 	for (uint8_t *d = __btram_data_start, *s = __btram_data_load; d < __btram_data_end; )
 		*d++ = *s++;
 }
@@ -573,7 +613,15 @@ static bool start(void)
 		return true;
 	gBtLe.step = 1;
 	ram_setup();
-	FMGLUE_BtHeap(true, __btram_heap_start, (uint32_t)(__btram_heap_end - __btram_heap_start));
+	{
+		uint32_t end = (uint32_t)(uintptr_t)__btram_heap_end;
+		if (s_res)
+			end = MAP_RES_RAM;
+#if BT_CLASSIC_ENABLE
+		s_bredr = false;
+#endif
+		FMGLUE_BtHeap(true, __btram_heap_start, end - (uint32_t)(uintptr_t)__btram_heap_start);
+	}
 	BTGLUE_QueueReset();
 	BTGLUE_TimersReset(SYSTEM_Ms());
 	if (!s_er_ok)
@@ -649,6 +697,8 @@ static void stop_if_idle(void)
 		stop();
 }
 
+#if BT_CLASSIC_ENABLE
+#endif
 /* the controller's messages and what it has to say */
 static void pump(void)
 {
@@ -659,11 +709,15 @@ static void pump(void)
 		switch (msg[0]) {
 		case MSG_LL_EVENT:      ll_event_handler(msg + 1); break;
 		case MSG_HCI_CMD_TO_LL: ll_hci_cmd_handler(msg + 1); break;
+#if BT_CLASSIC_ENABLE
+#endif
 		default:                gBtLe.msgs_other++; break;
 		}
 		hci_controller_run_loop();
 	}
 	hci_controller_run_loop();
+#if BT_CLASSIC_ENABLE
+#endif
 }
 
 /* Connectable advertising: 1 for the serial link, 2 an app's own. Addresses are random and change every 15 minutes. The serial link's
@@ -786,12 +840,20 @@ static void rate(void)
 }
 
 /* ------------------------------------------------------------------ the main loop's part */
+static int  (*s_cl_send)(const uint8_t *, uint16_t) __attribute__((section(".btram.bss")));
+static void (*s_cl_tick)(void) __attribute__((section(".btram.bss")));
+
 void BTLE_Tick(void)
 {
 	if (!s_on)
 		return;
 	BTGLUE_TimersRun(SYSTEM_Ms());
+#if BT_CLASSIC_ENABLE
+	BTCTL_Tick(SYSTEM_Ms());
+#endif
 	pump();
+	if (s_cl_tick)
+		s_cl_tick();
 	if (s_conn && s_ltk_due) {           /* the key for this link: the pairing's, or a paired phone's */
 		uint8_t ltk[16];
 		s_ltk_due = 0;
@@ -866,8 +928,150 @@ BT_PairState_t BT_PairState(void)
 int32_t BT_Passkey(void) { return s_conn ? SMP_Passkey() : -1; }
 
 /* ------------------------------------------------------------------ bt/bt.h */
-uint8_t     BT_Caps(void) { return BT_CAP_LE_SCAN | BT_CAP_LE_ADV | BT_CAP_LE_DATA; }
+uint8_t     BT_Caps(void) { return BT_CAP_LE_SCAN | BT_CAP_LE_ADV | BT_CAP_LE_DATA | (BT_CLASSIC_ENABLE ? BT_CAP_CLASSIC : 0); }
 const char *BT_Backend(void) { return "JL BLE"; }
+
+/* Classic Bluetooth for apps (BT_CAP_CLASSIC). The link layer and the link manager are our own (bt_ctl.c, docs/BT-BASEBAND.md) on the
+ * hardware layer of JieLi's controller library. BT_HciSend takes the standard HCI packet an app builds and makes the matching call; events and
+ * ACL data go to the app through gBtRaw. This controller does not answer a command with a Command Complete, so one is made up here for the
+ * app's state machine (and one Number of Completed Packets for each ACL packet it took).
+ * Tried on a radio with a PC (docs/BLUETOOTH-CLASSIC.md). */
+#if BT_CLASSIC_ENABLE
+static uint32_t s_cod;
+#define CLASSIC_ACL_MTU  339u            /* what the app is told a buffer takes (the biggest DH5 payload) and how many buffers: made up */
+#define CLASSIC_ACL_NUM  4u
+
+/* what our own classic controller (bt_ctl.c) gives the app's host */
+void BTCTL_HostEvent(const uint8_t *evt, uint16_t n)
+{
+	if (gBtRaw.evt)
+		(void)gBtRaw.evt(evt, n);
+}
+
+void BTCTL_Random(uint8_t *out, int n);
+void BTCTL_Random(uint8_t *out, int n) { random_bytes(out, n); }
+
+void BTCTL_HostAcl(const uint8_t *pkt, uint16_t n)
+{
+	if (gBtRaw.acl)
+		(void)gBtRaw.acl(pkt, n);
+}
+
+static void synth_event(uint8_t code, const uint8_t *p, uint8_t n)
+{
+	uint8_t b[16];
+
+	if (!gBtRaw.evt || n > sizeof b - 2u)
+		return;
+	b[0] = code;
+	b[1] = n;
+	for (uint8_t i = 0; i < n; i++)
+		b[2 + i] = p[i];
+	(void)gBtRaw.evt(b, (uint16_t)(2u + n));
+}
+
+static void synth_complete(uint16_t op, const uint8_t *ret, uint8_t n)
+{
+	uint8_t b[12] = { 1, (uint8_t)op, (uint8_t)(op >> 8), 0 };
+
+	for (uint8_t i = 0; i < n && 4u + i < sizeof b; i++)
+		b[3 + i] = ret[i];
+	synth_event(0x0E, b, (uint8_t)(n ? 3u + n : 4u));
+}
+
+static int classic_cmd(const uint8_t *p, uint16_t len)
+{
+	uint16_t op;
+	uint8_t a[6], plen;
+	const uint8_t *v = p + 3;
+
+	if (len < 3u)
+		return -1;
+	op = (uint16_t)(p[0] | p[1] << 8);
+	plen = p[2];
+	BTCTL_CmdTrace(op);
+	if (!s_bredr) {                      /* only when an app asks for classic: the SDK's start of that part */
+		extern void btctrler_task_init_bredr(void);
+
+		s_bredr = true;
+		btctrler_task_init_bredr();
+	}
+	if ((uint16_t)(3u + plen) > len)
+		return -1;
+	for (uint8_t i = 0; i < 6u && i < plen; i++)
+		a[i] = v[i];                     /* the address, for the commands that start with one */
+	switch (op) {
+	case 0x0C03:                         /* reset: the controller stays as it is (it carries BLE too) */
+	case 0x0C01:                         /* event mask: all events come */
+		break;
+	case 0x1005: {                       /* read buffer size */
+		const uint8_t r[8] = { 0, (uint8_t)CLASSIC_ACL_MTU, (uint8_t)(CLASSIC_ACL_MTU >> 8), 0, CLASSIC_ACL_NUM, 0, 0, 0 };
+		synth_complete(op, r, 8);
+		return 0;
+	}
+	case 0x0C1A:  if (plen < 1u) return -1;
+	              {
+	              	uint8_t ba[6];
+
+	              	for (int i = 0; i < 6; i++)
+	              		ba[i] = R.addr[5 - i];          /* this radio's own address, the same every start (least significant byte first) */
+	              	BTCTL_Start(ba, s_cod);
+	              }
+	              BTCTL_ScanEnable(v[0]);
+	              break;
+	case 0x0C24:  if (plen < 3u) return -1; s_cod = (uint32_t)v[0] | (uint32_t)v[1] << 8 | (uint32_t)v[2] << 16; break;
+	case 0x0C13:  if (plen < 248u) return -1; BTCTL_SetName((const char *)v); break;   /* 248 bytes, ends with a zero */
+	case 0x0C56:  if (plen < 1u) return -1; BTCTL_SspMode(v[0]); break;   /* secure simple pairing on or off */
+	case 0x042B:  if (plen < 9u) return -1; BTCTL_IoCapReply(v[6], v[7], v[8]); break;
+	case 0x0434:  if (plen < 7u) return -1; BTCTL_IoCapNeg(v[6]); break;
+	case 0x042C:  if (plen < 6u) return -1; BTCTL_Confirm(true); break;
+	case 0x042D:  if (plen < 6u) return -1; BTCTL_Confirm(false); break;
+	case 0x0409:  if (plen < 7u) return -1; BTCTL_Accept(); break;
+	case 0x040A:  if (plen < 7u) return -1; BTCTL_Reject(v[6]); break;
+	case 0x040C:  if (plen < 6u) return -1; BTCTL_KeyNeg(); break;
+	case 0x0401:  if (plen < 5u) return -1; if (BTCTL_Inquiry(v[3], v[4]) < 0) return -3; break;   /* Inquiry: the general code only */
+	case 0x0402:  BTCTL_InquiryCancel(); break;
+	case 0x0405:  if (plen < 13u) return -1; if (BTCTL_Page(v, 0) < 0) return -3; break;   /* Create Connection: address, packet types, scan modes, clock offset */
+	case 0x040B:  if (plen < 22u) return -1; BTCTL_KeyReply(v + 6); break;
+	case 0x040E:  if (plen < 6u) return -1; BTCTL_PinNeg(); break;
+	case 0x040D:  if (plen < 23u || v[6] > 16u) return -1; BTCTL_PinReply(v[6], v + 7); break;
+	case 0x0411:  if (plen < 2u) return -1; BTCTL_AuthRequested(); break;
+	case 0x0413:  if (plen < 3u) return -1; BTCTL_SetEncryption(v[2]); break;
+	case 0x0406:  if (plen < 3u) return -1; BTCTL_Disconnect(v[2]); break;
+	default:
+		return -1;                       /* e.g. the IO capability negative reply (0x0434): this controller has no call for it */
+	}
+	synth_complete(op, 0, 0);
+	return 0;
+}
+
+int BT_HciSend(uint8_t type, const uint8_t *packet, uint16_t len)
+{
+	if (!s_on || !packet || !len)
+		return -1;
+	BT_TRACE(type == 2u ? 2 : 1, packet, len);
+	if (type == 1u)
+		return classic_cmd(packet, len);
+	if (type == 2u && len >= 4u) {
+		uint8_t n[5];
+
+		if (BTCTL_AclOut(packet, len) < 0)
+			return -1;
+		n[0] = 1;                        /* one packet taken: its buffer is the controller's, and it says no when it has none */
+		n[1] = packet[0]; n[2] = (uint8_t)(packet[1] & 0x0Fu);
+		n[3] = 1; n[4] = 0;
+		synth_event(0x13, n, 5);
+		return 0;
+	}
+	return -1;
+}
+#else
+int BT_HciSend(uint8_t type, const uint8_t *packet, uint16_t len)
+{
+	(void)type; (void)packet; (void)len;
+	return -1;
+}
+#endif
 
 bool BT_GetAddress(uint8_t addr[6])
 {
@@ -911,11 +1115,27 @@ void BT_Init(BT_ReceiveHandler_t on_receive)
 }
 
 /* an app's own links (gBtRaw): to be found by others, until one connects; off: all done, gBtRaw.evt is 0 already */
+/* before a resident app's variables are set up: the controller, if running with them in its heap, starts anew */
+void BTLE_Reserve(void)
+{
+	if (s_res)
+		return;
+	s_res = true;
+	if (s_on) {
+		stop();
+		BTLE_Tick();
+	}
+}
+
 bool BT_Raw(bool on)
 {
 	if (on && !start())
 		return false;
 	s_raw = on ? 2 : 0;
+#if BT_CLASSIC_ENABLE
+	if (!on && s_on)
+		BTCTL_Stop();                /* Bluetooth itself may stay on (the serial link): the app's classic link must not */
+#endif
 	BTLE_Tick();
 	if (!on)
 		stop_if_idle();
@@ -932,12 +1152,24 @@ void BT_Private(bool on)
 
 bool BT_IsConnected(void) { return s_conn && GATT_NotifyOn(); }
 
+void BT_ClassicLink(int (*send)(const uint8_t *, uint16_t), void (*tick)(void))
+{
+#if BT_CLASSIC_ENABLE
+	if (!send && !tick)
+		s_res = false;                   /* the app is done: the heap has its top back at the next start */
+#endif
+	s_cl_send = send;
+	s_cl_tick = tick;
+}
+
 /* Sends in notifications of up to 20 bytes. Waits (running the controller) while its buffers are full, up to 2 s. */
 int BT_Send(const uint8_t *data, uint16_t len)
 {
 	uint8_t att[GATT_MTU];
 	uint32_t t0 = SYSTEM_Ms();
 
+	if (s_cl_send)
+		return s_cl_send(data, len);
 	while (len) {
 		int k = len > GATT_CHUNK ? GATT_CHUNK : len;
 		if (!s_conn || !GATT_NotifyOn())

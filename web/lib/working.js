@@ -1,7 +1,7 @@
 // The window that stays over the page while the radio is being written to (firmware, apps, channels, the power-on
 // picture), and the percentage beside every progress bar. One for all the pages: the page says what it is doing
 // (say, line, progress) and ends it. It cannot be closed meanwhile, and leaving the page asks first.
-//   working.begin('Updating the radio'); working.say('Sending'); working.progress(5, 10); working.line('...');
+//   working.begin('Updating the radio'); working.say('Sending'); working.progress(5, 10); working.wait(); working.line('...');
 //   working.end('Done', 'good')
 
 const ID = 'working-pop';
@@ -64,6 +64,12 @@ export const working = {
     if (!busy) return;
     const b = pop.parts.bar;
     b.hidden = false; b.max = max; b.value = value;
+  },
+  // work that can't be measured: the bar moves to and fro, without a percentage
+  wait() {
+    if (!busy) return;
+    const b = pop.parts.bar;
+    b.removeAttribute('value'); b.hidden = false;
   },
   // the work is over: the last words stay, and it can be closed
   end(text, kind = '', next = null) {

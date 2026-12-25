@@ -8,6 +8,7 @@
 #include "driver/system.h"
 #include "driver/uart.h"
 #include "driver/wire.h"
+#include "radio/radio.h"
 #include "radio/rds.h"
 
 static void ls(const char *s);
@@ -708,6 +709,7 @@ __attribute__((unused)) static IRQ_HANDLER void fm_isr_ours(void)
 }
 
 static FmrxTap_t volatile s_tap;         /* an app that has the raw samples instead of the demodulator (FMRX_Tap) */
+static FmrxMirror_t volatile s_mirror;   /* an app that gets a copy of the sound (FMRX_Mirror) */
 
 /* The FM interrupt we run: fmhw_isr's steps (as fm_isr_ours above, without the logging), with RDS first. RDS needs
  * the raw FM samples before fm_dem: read after it (from fm_sample_output_handler) the pilot loop never locked on
@@ -725,16 +727,21 @@ __attribute__((section(".ramfunc.fm"))) static IRQ_HANDLER void fm_isr_rds(void)
 		in = *(volatile uint32_t *)(uintptr_t)(s_fi_base + 24u) + ((~hf << 6) & 0x800u);
 		if (s_tap) {                         /* an app has the samples: it makes the sound too */
 			s_tap((const volatile int32_t *)(uintptr_t)in, 512u, (int16_t *)(uintptr_t)s_fi_out);
+			if (s_mirror)
+				s_mirror(FMRX_MIRROR_FM, (const int16_t *)(uintptr_t)s_fi_out, 32u);
 			fm_sample_output_handler((int16_t *)(uintptr_t)s_fi_out, 128);
 			return;
 		}
-		RDS_FeBlock((const volatile int32_t *)(uintptr_t)in, 512u);
+		if (!s_mirror)                       /* an app that streams the sound needs the time more than the station's name */
+			RDS_FeBlock((const volatile int32_t *)(uintptr_t)in, 512u);
 		fm_dem((void *)(uintptr_t)in, (void *)(uintptr_t)st, (void *)(uintptr_t)s_fi_out);
 	}
 	if (*(volatile uint8_t *)(uintptr_t)(s_fi_base + 28u) == 0) {
 		for (uint32_t i = 0; i < 128u; i++)
 			((volatile uint8_t *)(uintptr_t)s_fi_out)[i] = 0;
 	}
+	if (s_mirror)
+		s_mirror(FMRX_MIRROR_FM, (const int16_t *)(uintptr_t)s_fi_out, 32u);
 	fm_sample_output_handler((int16_t *)(uintptr_t)s_fi_out, 128);
 }
 
@@ -1088,6 +1095,8 @@ bool FMRX_Open(uint32_t khz, uint32_t mode)
 		FMRX_Close();                    /* the FM radio takes the DAC from the beeps */
 	if (s_open)
 		return true;
+	if (mode != FMRX_DAC && RADIO_IsOff())   /* safe mode: no FM radio (the beeps' DAC is not one) */
+		return false;
 	gFmCrumb.magic = FMRX_CRUMB_MAGIC;
 	gFmCrumb.irqs = gFmCrumb.exc = gFmCrumb.exc_pc = gFmCrumb.exc_rets = gFmCrumb.glue = 0;
 	gFmCrumb.mode = mode;
@@ -1194,6 +1203,7 @@ bool FMRX_Open(uint32_t khz, uint32_t mode)
 }
 
 void FMRX_Tap(FmrxTap_t f) { s_tap = f; }
+void FMRX_Mirror(FmrxMirror_t f) { s_mirror = f; }
 
 void FMRX_Close(void)
 {
@@ -1216,11 +1226,12 @@ void FMRX_Close(void)
 	if (s_beep)
 		IO_Amp(AUDIO_BEEP, false);
 	s_beep = false;
-	clock_back();
+	if (!bt_on())                        /* Bluetooth needs the fast clock: at 48 MHz its links drop and no new one comes up */
+		clock_back();
 	FMGLUE_HeapReset();
 	s_st.step = 0;
-	if (bt_on())                         /* Bluetooth's interrupts were kept: on again (IRQ_GlobalOff above) */
-		IRQ_GlobalOn();
+	if (bt_on())
+		IRQ_GlobalOn();                  /* off since above: left off, Bluetooth hears nothing from here on */
 	crumb(0);                            /* closed cleanly */
 }
 
@@ -1249,6 +1260,8 @@ static void beep_fill(void)
 	int16_t b[32];
 
 	while ((DAC_SWN & 0xFFFFu) >= 32u) {
+		bool tone = s_bleft != 0u;
+
 		for (unsigned i = 0; i < 32u; i++) {
 			if (s_bleft) {
 				b[i] = s_bstep2 ? (int16_t)((BEEP_SIN[s_bph >> 27] + BEEP_SIN[s_bph2 >> 27]) / 2) : BEEP_SIN[s_bph >> 27];
@@ -1258,6 +1271,8 @@ static void beep_fill(void)
 			} else
 				b[i] = 0;
 		}
+		if (tone && s_mirror)
+			s_mirror(FMRX_MIRROR_BEEP, b, 32u);
 		dac_put(b, 32);
 	}
 }

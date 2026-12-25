@@ -95,6 +95,10 @@ ENABLE_BT_LE        ?= 1
 # an unpaired one is refused and has to pair, which works only in pairing mode (5 in those apps) until a phone has
 # paired. 0 = pairing is offered but not needed.
 ENABLE_BT_PAIRED_ONLY ?= 1
+# Classic Bluetooth, for apps that use headphones, speakers (AUDIO LINK) or a serial port: the controller and a way for
+# apps to send it standard HCI (BT_HciSend). About 25 KB of the system's room. It starts only when an app asks for it
+# (docs/BLUETOOTH-CLASSIC.md). Needs ENABLE_BT_LE.
+ENABLE_BT_CLASSIC   ?= 0
 ifeq ($(ENABLE_BT_LE),1)
 ifneq ($(ENABLE_APP_FM),1)
 $(warning ENABLE_BT_LE needs ENABLE_APP_FM (its glue and libraries); Bluetooth is left out)
@@ -103,6 +107,9 @@ else ifeq ($(wildcard build/sdk/btctrler.a),)
 $(warning ENABLE_BT_LE: build/sdk/btctrler.a not found (tools/sdk/fm_libs.sh); Bluetooth is left out)
 override ENABLE_BT_LE := 0
 endif
+endif
+ifneq ($(ENABLE_BT_LE),1)
+override ENABLE_BT_CLASSIC := 0
 endif
 
 # Debugging aids for bring-up: the FM app's debug lines (step trace, heartbeat, live counters), the FM cable monitor
@@ -145,7 +152,7 @@ FEATURE_FLAGS := -DCHANNEL_NAMES16=$(ENABLE_CHANNEL_NAMES16) -DINPUT_ENABLE=$(EN
                  -DAPP_TIMER_ENABLE=$(ENABLE_APP_TIMER) -DAPP_HAMREF_ENABLE=$(ENABLE_APP_HAMREF) \
                  -DAPP_BTSCAN_ENABLE=$(ENABLE_APP_BTSCAN) -DAPP_BTINFO_ENABLE=$(ENABLE_APP_BTINFO) \
                  -DAPP_BTBEACON_ENABLE=$(ENABLE_APP_BTBEACON) -DAPP_FINDHUB_ENABLE=$(ENABLE_APP_FINDHUB) -DAPP_TEXT_ENABLE=$(ENABLE_APP_TEXT) -DAPP_BTSERIAL_ENABLE=$(ENABLE_APP_BTSERIAL) \
-                 -DAPP_BTCHIRP_ENABLE=$(ENABLE_APP_BTCHIRP) -DBT_LE_ENABLE=$(ENABLE_BT_LE) -DBT_PAIRED_ONLY=$(ENABLE_BT_PAIRED_ONLY) \
+                 -DAPP_BTCHIRP_ENABLE=$(ENABLE_APP_BTCHIRP) -DBT_LE_ENABLE=$(ENABLE_BT_LE) -DBT_CLASSIC_ENABLE=$(ENABLE_BT_CLASSIC) -DBT_PAIRED_ONLY=$(ENABLE_BT_PAIRED_ONLY) \
                  -DDEBUGGING=$(ENABLE_DEBUGGING) -DRX_PRIORITY=$(ENABLE_RX_PRIORITY) -DCW_DECODE=$(ENABLE_CW_DECODE) -DFAST_SCAN=$(ENABLE_FAST_SCAN) -DREMOTE_ENABLE=$(ENABLE_REMOTE) -DSWAP_PTT=$(ENABLE_SWAP_PTT)
 # CHIRP over the BLE serial link (the BT CHIRP app of the apps repo): the BLE backend and CHIRP programming
 ifeq ($(ENABLE_BT_LE)$(ENABLE_CHIRP),11)

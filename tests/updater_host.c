@@ -92,6 +92,8 @@ int EXTFLASH_Program(uint32_t a, const uint8_t *b, uint32_t n)
 }
 void APP_BackgroundEnd(void) { }
 void APP_Evicted(const AppDef_t *a) { (void)a; printf("EVICTED\n"); }
+static unsigned redraws;
+void APP_MonRedraw(void) { redraws++; }
 const AppDef_t *APP_BackgroundDef(void) { return 0; }
 static bool on_bt;
 bool MON_OnBt(void) { return on_bt; }
@@ -193,6 +195,8 @@ int main(int c, char **v)
 			no_ext = atoi(l + 6);
 		else if (!strncmp(l, "EXTXOR ", 7))
 			ext[strtoul(l + 7, 0, 16)] ^= 0x10;
+		else if (!strcmp(l, "REDRAWS"))     /* how often the screen was to be drawn whole (APP_MonRedraw) */
+			printf("REDRAWS %u\n", redraws);
 		else if (!strncmp(l, "AUTO ", 5))
 			gUpdAuto = (uint8_t)atoi(l + 5);
 		else if (!strncmp(l, "BT ", 3))

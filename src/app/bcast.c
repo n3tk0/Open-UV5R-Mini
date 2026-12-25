@@ -20,6 +20,8 @@ bool BCAST_Start(uint32_t freq, uint8_t volume)
 {
 	if (s_on)
 		return true;
+	if (RADIO_IsOff())
+		return false;
 	RADIO_Park(true);                    /* the BK4819 asleep, its audio off */
 	FMRX_SetVolume(volume);
 	if (!FMRX_Open(freq / 100u, FMRX_DAC | FMRX_RX | FMRX_FAST)) {

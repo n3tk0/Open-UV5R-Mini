@@ -19,7 +19,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-enum { UI_F_NONE, UI_F_KEY, UI_F_NEWS, UI_F_BT, UI_F_BT_WAITS };   /* F on; a message; Bluetooth linked, on */
+enum { UI_F_NONE, UI_F_KEY, UI_F_NEWS, UI_F_BT, UI_F_BT_WAITS, UI_F_PHONES, UI_F_PHONES_WAITS };   /* F on; a message; Bluetooth linked, on */
 
 typedef struct {
 	uint8_t fkey;                    /* the place on the left: UI_F_ */

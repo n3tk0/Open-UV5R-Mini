@@ -1,0 +1,10 @@
+// headphones with Bluetooth's sign: a headset on classic Bluetooth
+..#####..
+.#.....#.
+#...#...#
+#...##..#
+##.###.##
+##..##.##
+##.###.##
+....##...
+....#....

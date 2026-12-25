@@ -51,6 +51,10 @@ The watchdog stays on and the main loop clears it, so a hang restarts the radio.
 `CRASH E1 01E0ABCD` (vector, address) for an exception. After two restarts in a row within 20 s of power-on the next start is a
 **SAFE START**: the power-on picture, the beeps' DAC, broadcast FM in the VFO and Bluetooth don't start by themselves.
 
+**Safe mode:** hold EXIT while you switch on. It is a safe start with receive and transmit off (also the FM radio), the
+default colors, no home app or boot app, and no app mode (MODULATION). To get out of a mode that restarts the radio
+(issue 186), set MODULATION to FM there. Menu settings are saved and apply at the next normal start.
+
 ## The rescue route
 
 The AC695N has a factory programming mode in its mask ROM that needs no app. On this radio it takes an open case: the K-plug

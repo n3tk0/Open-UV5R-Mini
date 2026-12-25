@@ -1,5 +1,6 @@
 /* PC test of entry_tick, key_do and channel_keep_as (src/app/app.c, cut out by tests/app_keys_host.py). */
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,7 +21,7 @@ static unsigned s_active;
 static uint16_t s_mode[2];
 static KEY_Code_t s_key_held;
 static uint8_t  s_key_act[4], s_key_sub[4];
-static unsigned finished, redrawn, peeks_ended, saves, loads;
+static unsigned finished, redrawn, peeks_ended, saves;
 static bool     peek, acted_on_peek;
 static Channel_t flash[8];
 
@@ -30,7 +31,7 @@ static void dw_end(void) { peeks_ended += peek; peek = false; }
 static void key_action(uint8_t a) { (void)a; acted_on_peek = peek; }
 static const AppDef_t *MODULES_Find(uint8_t id) { (void)id; return 0; }
 static void LAUNCH_Shortcut(uint8_t id, uint8_t sub) { (void)id; (void)sub; }
-bool CHANNEL_Load(uint16_t n, Channel_t *c) { loads++; *c = flash[n]; return true; }
+bool CHANNEL_Load(uint16_t n, Channel_t *c) { *c = flash[n]; return true; }
 int CHANNEL_Save(uint16_t n, const Channel_t *c) { saves++; flash[n] = *c; return 0; }
 
 static void channel_keep(void);
@@ -63,16 +64,18 @@ int main(void)
 
 	s_mr = true;
 	s_ch = 2;
+	strcpy(flash[2].name, "CALLING");
 	s_key_held = KEY_UP;
 	for (unsigned i = 1; i <= 5; i++) {
 		gVfo.squelch = (uint8_t)i;
 		channel_keep();
 	}
-	ok(!saves && loads == 1, "a held key: nothing written yet");
+	ok(!saves, "a held key: nothing written yet");
 	s_key_held = KEY_INVALID;
 	channel_flush();
 	channel_flush();
 	ok(saves == 1 && flash[2].squelch == 5, "let go: written once, with the last value");
+	ok(!strcmp(flash[2].name, "CALLING"), "and the name it had");
 	gVfo.squelch = 7;
 	channel_keep();
 	ok(saves == 2 && flash[2].squelch == 7, "no key held: written at once");

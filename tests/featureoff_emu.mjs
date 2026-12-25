@@ -1,6 +1,6 @@
 // The input feature's phase 2 exit in the emulator (plan section 14): KEYS, which calls SYS_Feature, on a system that
-// has SYS_Feature but was built without the feature (ENABLE_INPUT=0). It installs (its stamp is 209 either way), it
-// draws NO FEATURE, keys come to it as key() calls, and PTT is the radio's again: it leaves the app.
+// has SYS_Feature but was built without the feature (ENABLE_INPUT=0). KEYS installs, draws NO FEATURE and gets
+// keys as key() calls. PTT belongs to the radio again and leaves the app.
 // Build that image first (in its own directory, so the normal one stays), then run this against it:
 //   make TOOLCHAIN=/path/to/pi32v2-llvm/bin BUILD=build/fw-off ENABLE_INPUT=0 -j8
 //   node tests/featureoff_emu.mjs --dir build/fw-off
@@ -8,6 +8,7 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { mkdirSync, readFileSync } from 'node:fs';
+import { headOf, systemOf } from '../web/lib/patch.js';
 import { LineLink } from '../web/lib/remote.js';
 import { readConf, readSection, readOptions, putSetting } from '../web/lib/settings.js';
 import { buildCode, extImage } from './userbuild.mjs';
@@ -16,14 +17,14 @@ import { PYTHON, ISA } from './python.mjs';
 let bad = 0;
 const check = (ok, what) => { bad += !ok; console.log((ok ? 'ok    ' : 'FAIL  ') + what); };
 const FILE = 'build/tmp/featureoff_ext.bin';
-const DIR = process.argv.includes('--dir') ? process.argv[process.argv.indexOf('--dir') + 1] : null;
+const DIR = process.argv.includes('--dir') ? process.argv[process.argv.indexOf('--dir') + 1] : 'build/fw';
 mkdirSync('build/tmp', { recursive: true });
 
 class Emu extends LineLink {
   constructor(ext) {
     super();
     this.texts = [];
-    this.p = spawn(PYTHON, ['emu/boot_chain.py', '--isa', ISA, '--serve', '--texts', ...(DIR ? ['--dir', DIR] : []), ...(ext ? ['--ext', ext] : [])], { stdio: ['pipe', 'pipe', 'inherit'] });
+    this.p = spawn(PYTHON, ['emu/boot_chain.py', '--isa', ISA, '--serve', '--texts', '--dir', DIR, ...(ext ? ['--ext', ext] : [])], { stdio: ['pipe', 'pipe', 'inherit'] });
     createInterface({ input: this.p.stdout }).on('line', l => {
       if (l.startsWith('EXT WRITE OUTSIDE')) check(false, l);
       else if (l.startsWith('#text ')) this.texts.push(l.slice(6).split(' ').slice(2).join(' '));
@@ -65,7 +66,12 @@ async function drawn(r, re, why, ms = 6000) {
 
 const m = await buildCode(readFileSync('web/examples/keys.c', 'utf8').replace(/\r/g, ''));
 check(m && m.name === 'KEYS', `KEYS builds: ${m ? m.size + ' bytes' : 'no'}`);
-check(m && ((m.data[6] | (m.data[7] << 8)) === 209), `KEYS is stamped 209, SYS_Feature's slot (${m ? (m.data[6] | (m.data[7] << 8)) : '?'})`);
+// The web builder keeps module.ld's full API stamp. tests/stamp_host.py checks the minimum for SYS_Feature.
+const sys = systemOf(readFileSync(`${DIR}/firmware.bin`));
+if (!sys) throw new Error(`No system header in ${DIR}/firmware.bin`);
+const api = headOf(sys).api;
+const stamp = n => `${n >>> 16}.${n & 0xFFFF}`;
+check(m.api === api, `KEYS web API stamp: expected ${stamp(api)} from the system, got ${stamp(m.api)}`);
 const r = new Emu(extImage([m], FILE));
 await r.cmd('ping');
 await r.home();

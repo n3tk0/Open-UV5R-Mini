@@ -477,7 +477,7 @@ unsigned AX25_BuildUi(uint8_t *out, unsigned max, const char *dst, const char *s
 unsigned AX25_ToText(const uint8_t *frame, unsigned len, char *out, unsigned max);   /* frozen */
 
 /* ==== radio/fskrx.h ==== */
-void FSKRX_Start(uint8_t mode);   /* frozen */
+void FSKRX_Start(uint8_t mode);          /* 0, 1 or 2 (another value: 0) */   /* frozen */
 void FSKRX_Stop(void);   /* frozen */
 /* Every main-loop tick. Returns the length of an AX.25 frame just received (FCS left off) and sets *frame. */
 unsigned FSKRX_Poll(const uint8_t **frame);   /* frozen */

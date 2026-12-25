@@ -41,9 +41,8 @@ inside 5 s **for that app**: its last save is a place in a `.ram2` table keyed b
 deadline in whole seconds; `s_data` is 276 bytes in all), cleared when the power goes, so one app's save does not spend
 another's 5 s, opening an app again does not reset its own, and only the power going clears them. A background tick never writes. Removing the app erases
 both sectors with the rest of its own. It is `StorageFeature_t` (`load`, `save`) behind `SYS_Feature(SYS_FEATURE_STORE,
-1)`, so no function slot was appended and `API_COUNT` stays 209: an app that calls `SYS_Feature` is stamped 209 with or
-without the feature, and a system without this build's table answers NULL and the app runs without storage. Only an app
-of the external flash has the sectors; one built into the system gets 0 from both calls. Tests: `tests/appdata_host.py`
+1)`, so adding storage needed no new function slot. A system without the table answers NULL and the app runs without
+storage. Only apps on the external flash have these sectors. Built-in apps get 0 from both calls. Tests: `tests/appdata_host.py`
 (in `make check`) and `node tests/appdata_emu.mjs` (the KEYS example's count across a restart, and its sectors erased
 with it).
 
@@ -121,11 +120,11 @@ each, levels, edges with a millisecond count, and claims. The readings taken whi
   `tests/stamp_host.py` (an app stamped 209 installs on a system at 209 and the release before `SYS_Feature`, 208,
   refuses it, as it must) and `node tests/featureoff_emu.mjs` (KEYS installs, draws NO FEATURE, takes keys through
   `key()` only, and PTT is the radio's again).
-- **The install rule stays the loader's** (`api_major == API_MAJOR && api_count <= API_COUNT`). An app that calls
-  `SYS_Feature` is stamped 209, so it installs on a system that has `SYS_Feature` — with a feature it asks for or
-  without it — and a system without `SYS_Feature` refuses it. That is plan section 14's reading of the phase 2 exit
-  criterion; no `APP_NEEDS`/optional-import rule is built, and none is needed for it. An app that must run on a
-  pre-`SYS_Feature` system must not call it.
+- **The install rule stays the loader's** (`api_major == API_MAJOR && api_count <= API_COUNT`). For modules built by
+  Make, `tools/modstamp.py` records 209 when `SYS_Feature` is the newest entry used. The web builder keeps the full
+  `API_COUNT` from `module.ld`. The KEYS emulator test compares that stamp with the system built from the same
+  checkout. Switching off input leaves the API unchanged. An older system can have `SYS_Feature` and still refuse
+  a web-built app that carries a higher count.
 
 ## Question for the owner: the apps repo's card data
 

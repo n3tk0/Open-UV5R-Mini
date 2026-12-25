@@ -1,5 +1,6 @@
 /* PC test of entry_tick, key_do and channel_keep_as (src/app/app.c, cut out by tests/app_keys_host.py). */
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>

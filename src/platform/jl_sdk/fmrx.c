@@ -1219,6 +1219,8 @@ void FMRX_Close(void)
 	clock_back();
 	FMGLUE_HeapReset();
 	s_st.step = 0;
+	if (bt_on())                         /* Bluetooth's interrupts were kept: on again (IRQ_GlobalOff above) */
+		IRQ_GlobalOn();
 	crumb(0);                            /* closed cleanly */
 }
 

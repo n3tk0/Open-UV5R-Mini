@@ -217,8 +217,7 @@
           the ROM rescue mode, and I have a full flash backup of it.</label>
       </div>
       <div id="nrfb-risk" class="rescue" hidden>
-        <p><b>NRFB has been tried by fewer people than NRF.</b> Several have flashed V0.04 and V0.05 radios successfully, but some V0.05 radios failed. We cannot guarantee it will work perfectly the first time. If it doesn't start on yours, or its update mode doesn't work there, the cable can't bring
-          the radio back.</p>
+        <p><b>NRFB has been tried by fewer people than NRF.</b> Several have flashed V0.04 and V0.05 radios successfully, but some V0.05 radios failed. We cannot guarantee it will work perfectly the first time. If neither update mode nor a waiting loader answers, the cable may not bring the radio back.</p>
         <label class="ack"><input type="checkbox" id="ack-nrfb" autocomplete="off"> My radio shows <span class="lcd sm">5RMINI
           NRFB</span> and I accept that fewer people have tried this.</label>
       </div>
@@ -229,6 +228,19 @@
         <button id="b-cancel" type="button" disabled>Cancel</button>
         <button id="b-dl-trace" type="button" disabled>Download byte log</button>
       </div>
+      <details class="rescue" id="recovery" hidden>
+        <summary>Experimental recovery after 0x88 · NRFB V0.05 only</summary>
+        <p>After a full 0x88 failure on a checked Open build, the result dialog offers <b>Retry with recovery</b>.
+        Use this manual option for an earlier failure on HW V1.7. Leave the affected radio in its waiting loader.
+        Use the original stock file in step 1 and a normal Open build or its .ufw above. Keep the tab visible.
+        This option waits up to 30 seconds at 9600 baud. It never starts a fresh update.</p>
+        <p>The loader checks the application and stops before the retained resources. This leaves 436 bytes
+        of the transfer unchecked. Resource problems remain. You may need to open the radio.
+        <a href="https://github.com/MegaTheLEGEND/Open-UV5R-Mini/blob/main/docs/NRFB05-RECOVERY.md">Read the recovery notes</a>.</p>
+        <label class="ack"><input type="checkbox" id="ack-recovery" autocomplete="off"> I verified the original NRFB V0.05 HW V1.7 identity and all 960 blocks followed by 0x88. I accept these risks.</label>
+        <label class="ack"><input type="checkbox" id="check-cable" autocomplete="off"> Check the cable first (optional, 2–5 min). A failed check stops recovery.</label>
+        <button id="b-recovery" type="button" disabled>Choose port and recover</button>
+      </details>
       <progress id="progress" max="1" value="0"></progress>
       <pre id="flash-log" class="log"></pre>
     </div>

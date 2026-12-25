@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Open UV-5R Mini flasher: GUI (and CLI) for flashing a UV-5R Mini over the USB programming cable, for either kind
-of radio (NRF, stock V0.27, and NRFB, stock V0.04). The kind follows your stock file (KINDS below), and a file of
+of radio (NRF, stock V0.27, and NRFB, stock V0.04 or V0.05). The kind follows your stock file (KINDS below), and a file of
 one kind never passes the checks for the other. Built-in emulated radio to rehearse on first.
 
   python tools/uv5r_flasher.py                       # GUI
@@ -8,6 +8,7 @@ one kind never passes the checks for the other. Built-in emulated radio to rehea
   python tools/uv5r_flasher.py --cli --stock firmware/stock-nrfb-v0.04-hw1.7.ufw --firmware build/open-uv5r-mini-nrfb.ufw \\
       --loader-baud 19200 --port COM5                 # an NRFB radio in update mode (asks to confirm)
   python tools/uv5r_flasher.py --cli ... --port COM5  # a real radio in update mode (asks to confirm)
+  See docs/NRFB05-RECOVERY.md for the experimental, resume-only NRFB V0.05 option.
 
 Firmware may be a patch (.json, applied to the stock file) or a flashable .ufw. Before anything is sent, the image
 must pass the same checks as tools/flashcheck.py (container, CRCs, pinned loader, area, stock bytes, kind) and its app
@@ -189,8 +190,9 @@ def frame(cmd, data=b''):
 class FrameParser:
     """Bytes in, (cmd, data) out. Junk before AA 55 is dropped; a frame with a bad CRC is returned as cmd None."""
 
-    def __init__(self):
+    def __init__(self, max_length=0xffff):
         self.buf = bytearray()
+        self.max_length = max_length
 
     def feed(self, b):
         self.buf += b
@@ -204,7 +206,7 @@ class FrameParser:
             if len(self.buf) < 4:
                 return out
             ln = struct.unpack_from('<H', self.buf, 2)[0]
-            if ln == 0:
+            if ln == 0 or ln > self.max_length:
                 del self.buf[:2]
                 out.append((None, b''))
                 continue
@@ -381,6 +383,46 @@ def load_firmware(stock_path, fw_path, kind=None):
     return img, os.path.basename(fw_path), check_image(img, stock, k)
 
 
+def nrfb05_recovery(img, stock):
+    """Rebuild a checked Open image in memory for an already waiting V0.05 loader.
+
+    Start from the pinned reference and require a byte-identical normal build first.
+    Never accept a supplied terminal image or widen the normal stock-byte windows.
+    """
+    from mkufw import build
+
+    if kind_of_stock(stock) != 'nrfb05':
+        raise ValueError('recovery requires the original NRFB V0.05 stock file')
+    patch = 'uv5rmini-fw-to-stock-nrfb-v0.05-hw1.7-1.1.2.patch.json'
+    with open(os.path.join(HERE, '..', 'web', 'vendor', 'mm9pdy', patch), encoding='utf-8') as stream:
+        ref = apply_patch(json.load(stream), stock)
+    if not is_to_stock_image(ref, 'nrfb05'):
+        raise ValueError('unexpected NRFB V0.05 reference image')
+    off, size, _ = ufw_files(ref)[1]['flash.bin']
+    ok, app, _ = area_report(img[off:off + size])
+    marker = OUR_MARKER + b'A000-7B000,F9000-FD000;'
+    if not ok or not app or app.count(OUR_MARKER) != 1 or marker not in app:
+        raise ValueError('recovery requires the Open NRFB cable update mode')
+    if build(ref, app) != img:
+        raise ValueError('expected an unmodified Open image built on the NRFB V0.05 reference')
+
+    # The loader walks on to partially retained resources when this field is zero.
+    # Keep the application, the resource fragment and the loader byte for byte.
+    pos = off + APP_AREA
+    head = bytearray(app_area_crypt(ref[pos:pos + 32], 0))
+    if head[14:16] != b'\0\0' or head[16:30] != b'app_area_head\0':
+        raise ValueError('unexpected NRFB V0.05 directory')
+    struct.pack_into('<H', head, 14, 1)
+    base = ref[:pos] + app_area_crypt(head, 0) + ref[pos + 32:]
+    recovery = build(base, app)  # includes the usual update-mode check and recalculates all CRCs
+    # UFW and table CRCs, flash.bin CRC, directory CRC and the terminal field.
+    allowed = {0, 1, 2, 3, 0x44, 0x45, pos, pos + 1, pos + 14}
+    if (len(recovery) != len(img) or recovery[pos + 14] == img[pos + 14]
+            or any(a != b and i not in allowed for i, (a, b) in enumerate(zip(img, recovery)))):
+        raise ValueError('unexpected change outside the recovery header and CRCs')
+    return recovery
+
+
 def boot_info(app):
     """What the radio would show: the hold-8 start-up string and the version, read from the app's strings."""
     info = {}
@@ -401,7 +443,7 @@ class SerialLink:
 
     def __init__(self, port):
         import serial
-        self.s = serial.serial_for_url(port, baudrate=APP_BAUD, timeout=0.05)
+        self.s = serial.serial_for_url(port, baudrate=APP_BAUD, timeout=0)
         for attr in ('dtr', 'rts'):
             try:
                 setattr(self.s, attr, False)
@@ -409,8 +451,15 @@ class SerialLink:
                 pass
 
     def read(self, timeout):
-        self.s.timeout = timeout
-        return self.s.read(4096)
+        # On Windows changing pySerial's timeout reconfigures the port during a
+        # transfer (PL2303 report in #85). Keep it nonblocking, even for polls.
+        deadline = time.monotonic() + timeout
+        while True:
+            data = self.s.read(4096)
+            remaining = deadline - time.monotonic()
+            if data or remaining <= 0:
+                return data
+            time.sleep(min(remaining, 0.001))
 
     def write(self, b):
         if CHUNK_GAP and self.s.baudrate > APP_BAUD:
@@ -715,7 +764,7 @@ RESULT_TEXT = {
     0x83: 'The radio refused the file (not for this firmware).',
     0x86: 'This firmware is already on the radio, or it can\'t be replaced by this image. Nothing was erased.',
     0x87: 'Nothing was written; the radio boots the installed app.',
-    0x88: 'The loader gave up part-way through writing (0x88; seen after it went quiet at 115200, 2026-11-22).',
+    0x88: 'The loader failed to verify the update data (0x88).',
     0x8A: 'Nothing was written: the image is for another stock version.',
     0x8F: 'The radio refused it: its flash layout isn\'t the one this file is for. Nothing was installed. Switch it off and on; '
           'it should start as before (if the screen stays dark, its loader waits for the right file). Most likely it is the other kind: hold 8 while you switch it on and check whether it says '
@@ -761,7 +810,7 @@ def open_trace():
         return None, None
 
 
-def flash_radio(link, image, log, progress=lambda p: None, cancel=threading.Event(), trace=None):
+def flash_radio(link, image, log, progress=lambda p: None, cancel=threading.Event(), trace=None, *, resume_only=False):
     """Run one update session. Returns (ok, message). trace: an open text file for the byte-level log, or None."""
     t0 = time.monotonic()
 
@@ -772,7 +821,8 @@ def flash_radio(link, image, log, progress=lambda p: None, cancel=threading.Even
     _, f = ufw_files(image)
     f_off, f_len = f['flash.bin'][:2]
     area_lo = f_off + (AREA_START - FLASH_SOC)
-    parser = FrameParser()
+    # Limit incoming requests only. The emulator parses large replies too.
+    parser = FrameParser(max_length=0x100)
     rate = APP_BAUD
     phase = 'listen'
     reads = 0
@@ -809,14 +859,15 @@ def flash_radio(link, image, log, progress=lambda p: None, cancel=threading.Even
     end = time.monotonic() + T_LISTEN
     while time.monotonic() < end and not pending:
         pending = [x for x in frames(0.1) if x[0] == CMD_BAUD]
+    if resume_only and not any(d in (b'', struct.pack('<I', APP_BAUD)) for _, d in pending):
+        return False, 'No waiting loader at 9600. Recovery stopped without sending anything.'
     if pending:
         log('The radio was part-way through an update: continuing it at %d (a resumed loader would not switch to'
             ' 115200 on a radio, 2026-11-22).' % APP_BAUD)
         globals()['LOADER_BAUD'] = APP_BAUD
         phase, touched = 'loader', True
         send(CMD_BAUD, struct.pack('<I', LOADER_BAUD))
-        link.set_baud(LOADER_BAUD)
-        rate = LOADER_BAUD
+        # Already at 9600. Reopening the port here can discard the next hello.
         pending = []
     else:
         log('Pinging the radio (hold PTT-A and = while switching on, release at UPDATE...)')
@@ -941,7 +992,11 @@ def flash_radio(link, image, log, progress=lambda p: None, cancel=threading.Even
                     blocks[off] = n
                     asked = (off, n)
                     progress(min(0.99, sum(blocks.values()) / area_len))
-            elif cmd == CMD_LENGTH and phase == 'loader' and len(d) >= 4:
+            elif cmd == CMD_LENGTH and phase == 'loader':
+                if resume_only and d != struct.pack('<I', AREA_END - AREA_START):
+                    return False, 'Unexpected loader write length. Recovery stopped without acknowledging it.'
+                if len(d) < 4:
+                    continue
                 area_len = struct.unpack('<I', d[:4])[0]
                 log('The radio is erasing its firmware area (0x%X bytes) and writing...' % area_len)
                 send(CMD_LENGTH, d)
@@ -950,7 +1005,13 @@ def flash_radio(link, image, log, progress=lambda p: None, cancel=threading.Even
                 if phase == 'loader':
                     send(CMD_RESULT, d)
                 txt = RESULT_TEXT.get(result, 'Result 0x%02X.' % result)
-                if result != 0 and phase == 'loader' and area_len:
+                if resume_only and result == 0x88:
+                    txt += ' Recovery verification failed. Stop and keep the byte log for review.'
+                elif (result == 0x88 and phase == 'loader' and area_len == AREA_END - AREA_START
+                        and all(blocks.get(area_lo + i) == 512 for i in range(0, area_len, 512))):
+                    txt += (' All 960 blocks were served. Save the log before retrying. On NRFB V0.05, '
+                            'retained resources can cause this even with a correct transfer. See docs/NRFB05-RECOVERY.md.')
+                elif result != 0 and phase == 'loader' and area_len:
                     txt += ' ' + RECOVER
                 progress(1.0 if result == 0 else 0)
                 return result == 0, txt
@@ -973,14 +1034,24 @@ def cli(a):
             raise ValueError('%s is not a stock UV-5R Mini .ufw (neither kind); see the README, "Which radio"'
                              % os.path.basename(a.stock))
         img, name, checks = load_firmware(a.stock, a.firmware, k)
-    except (OSError, ValueError, KeyError, json.JSONDecodeError) as e:
+    except (OSError, ValueError, KeyError, struct.error) as e:
         raise SystemExit('FAILED: %s' % e)
-    print('Radio: %s, stock %s.  Image: %s.  Loader asked for %d baud.' % (
-        KINDS[k]['label'], KINDS[k]['stockName'], name, LOADER_BAUD))
+    print('Radio: %s, stock %s.  Input: %s.  Loader asked for %d baud.' % (
+        KINDS[k]['label'], KINDS[k]['stockName'], name, APP_BAUD if a.recover_nrfb05 else LOADER_BAUD))
     for c, ok, d in checks:
         print('%-12s %s %s' % (c, 'ok ' if ok else 'BAD', d))
     if not all(ok for _, ok, _ in checks):
         raise SystemExit('FAILED: not flashing')
+    if a.recover_nrfb05:
+        try:
+            img = nrfb05_recovery(img, stock)
+        except (OSError, ValueError, KeyError, struct.error) as e:
+            raise SystemExit('FAILED: %s' % e)
+        print('EXPERIMENTAL NRFB V0.05 recovery after a complete transfer ending in 0x88.\n'
+              'The loader will check the app and stop before the resources. The last 436 bytes of the transfer\n'
+              'are outside this check. Existing resource damage or incompatibility remains.\n'
+              'The cable cannot identify the original stock version or the installed loader.')
+        print('Recovery SHA-256:', hashlib.sha256(img).hexdigest())
     if k.startswith('nrfb'):
         print('NRFB %s: use this only on a radio that shipped with stock %s (MENU > Radio Info, before the first '
               'flash). The other version\'s file leaves the radio unable to start.' % (KINDS[k]['stockName'],
@@ -990,9 +1061,11 @@ def cli(a):
     if a.port == 'emu':
         radio = EmuRadio(stock, k)
         radio.log = log
+        if a.recover_nrfb05:
+            radio.record = {'area': AREA_END - AREA_START, 'done': 0}
         if a.cut is not None:
             radio.cut_at = a.cut
-        ok, msg = flash_radio(EmuLink(radio), img, log, lambda p: None)
+        ok, msg = flash_radio(EmuLink(radio), img, log, resume_only=a.recover_nrfb05)
         print(msg)
         if not ok and a.cut is not None:
             print('-- power on again with no keys (resume) --')
@@ -1004,22 +1077,30 @@ def cli(a):
         _, f = ufw_files(img)
         o, n, _ = f['flash.bin']
         same = radio.flash[AREA_START:FLASH_SOC + n] == img[o + AREA_START - FLASH_SOC:o + n]
+        # A shared NRFB app can contain a V0.04 string even on a V0.05 base.
+        info = 'app CRCs only' if a.recover_nrfb05 else (boot_info(app) if app else '')
         print('emulated flash equals the image: %s; boot check: %s %s' % (
-            same, 'ok' if bok else 'BAD ' + ', '.join(bad), boot_info(app) if app else ''))
+            same, 'ok' if bok else 'BAD ' + ', '.join(bad), info))
         sys.exit(0 if ok and bok and same else 1)
     if needs_rescue_warning(checks):
         print('\n' + '!' * 78 + '\n' + RESCUE_WARNING + '\n' + '!' * 78)
         if input('To go on anyway, type %s: ' % CONFIRM_PHRASE).strip() != CONFIRM_PHRASE:
             raise SystemExit('not flashed')
-    if input('Flash %s to the radio on %s? Charge it first. Put the radio in update mode: switch off, hold PTT-A '
-             'and =, switch on, let go at UPDATE... Type yes: ' % (name, a.port)).strip() != 'yes':
+    if a.recover_nrfb05:
+        prompt = ('Confirm the radio shipped with NRFB V0.05, failed with 0x88 after a full transfer and is '
+                  'already waiting in the loader. Flash experimental recovery from %s on %s? Type yes: ')
+    else:
+        prompt = ('Flash %s to the radio on %s? Charge it first. Put the radio in update mode: switch off, hold PTT-A '
+                  'and =, switch on, let go at UPDATE... Type yes: ')
+    if input(prompt % (name, a.port)).strip() != 'yes':
         raise SystemExit('not flashed')
     link = SerialLink(a.port)
     trace, path = open_trace()
     if path:
         print('Byte log: %s' % path)
     try:
-        ok, msg = flash_radio(link, img, log, lambda p: print('\r%3d%%' % (p * 100), end=''), trace=trace)
+        ok, msg = flash_radio(link, img, log, lambda p: print('\r%3d%%' % (p * 100), end=''), trace=trace,
+                              resume_only=a.recover_nrfb05)
     finally:
         link.close()
         if trace:
@@ -1274,6 +1355,9 @@ def gui():
 def main():
     ap = argparse.ArgumentParser(description='Open UV-5R Mini flasher (GUI without --cli)')
     ap.add_argument('--cli', action='store_true')
+    ap.add_argument('--recover-nrfb05', action='store_true',
+                    help='experimental recovery after a complete transfer ending in 0x88. Requires --cli '
+                         '--radio nrfb05, an ordinary Open .ufw and a waiting loader. See docs/NRFB05-RECOVERY.md')
     ap.add_argument('--stock', default=os.path.join(os.path.dirname(HERE), 'firmware', 'stock-nrf-v0.27-hw1.7.ufw'))
     ap.add_argument('--firmware')
     ap.add_argument('--radio', choices=('nrf', 'nrfhw10', 'nrfb', 'nrfb05'),
@@ -1292,6 +1376,9 @@ def main():
     ap.add_argument('--chunk-gap', type=float, default=0,
                     help='above 9600: send in 32-byte pieces with this many ms between them (default 0: one burst)')
     a = ap.parse_args()
+    if a.recover_nrfb05 and (not a.cli or a.radio != 'nrfb05' or a.cut is not None
+                             or not (a.firmware or '').lower().endswith('.ufw')):
+        ap.error('--recover-nrfb05 requires --cli --radio nrfb05 and an Open .ufw, without --cut')
     globals()['LOADER_BAUD'] = a.loader_baud
     globals()['APP_RATE'] = a.app_baud
     globals()['REPLY_DELAY'] = a.reply_delay / 1000.0

@@ -27,6 +27,15 @@ For a radio that has not run an image in parts (core, system, apps) before. It r
 - [ ] Every app opens: APPS, BLUETOOTH, ABOUT → SYSTEM INFO
 - [ ] After a day of use: no restarts, nothing odd on the screen
 
+## NRFB V0.05 [recovery after 0x88](docs/NRFB05-RECOVERY.md)
+
+- [ ] On an already affected radio, record the USB adapter and driver, any repeated requests and the result with the nonblocking Python reader.
+- [ ] Browser on an affected radio: a full 0x88 offers one retry. Check the log, boot, channels and audio after a confirmed recovery.
+- [ ] Optional browser cable check on a waiting V0.05 loader: record the count, adapter and duration. Cancellation or failure must send no header or firmware data.
+- [x] One GT-5R Mini booted Open 1.0.25 after a one-off recovery over the cable. The owner confirmed that the menu worked.
+- [ ] On an independently affected unit with a known V0.05 history and a waiting loader, verify the CLI, restart and menu. Keep the trace and the image hash.
+- [ ] Compare resource checksums with those from a known-good V0.05 unit. Verify the affected functions before wider use.
+
 ## 2. Task manager (SYSTEM → TASK MANAGER)
 
 - [ ] MEMORY: the numbers make sense; no bar is full

@@ -9,6 +9,7 @@ import { remember } from './lib/buildcache.js';
 import { roomOfVersion, appBySwitch, appPicture, appText, modulesOfVersion } from './lib/appinfo.js';
 import { working } from './lib/working.js';
 import { flashRadio, WebSerialLink, APP_BAUD } from './lib/flasher.js';
+import { makeRecovery } from './lib/recovery.js';
 
 const $ = id => document.getElementById(id);
 const BASE = new URL('.', import.meta.url).href;
@@ -521,34 +522,110 @@ $('ack-nrfb').addEventListener('change', refresh);
 $('ack').addEventListener('change', refresh);
 $('confirm').addEventListener('change', refresh);
 
-$('b-flash').addEventListener('click', async () => {
+function canRecover() {
+  return picked('hw') === '17' && state.variant === 'nrfb05' && state.source !== 'stock' && needsRescueWarning(state.checks || []);
+}
+$('b-flash').addEventListener('click', () => startFlash(false));
+$('b-recovery').addEventListener('click', () => startFlash(true));
+$('ack-recovery').addEventListener('change', refresh);
+// Only offer a second write for the exact session that just failed verification.
+// Validate the recovery image before offering it. The original download stays intact.
+async function recoveryOffer(link, original) {
+  const { img, stock, patch, source } = original;
+  const matches = () => !original.disconnected && canRecover() &&
+    state.img === img && state.stock === stock && state.patch === patch && state.source === source;
+  if (!matches()) return null;
+  const image = await makeRecovery(stock, patch, img);
+  if (!matches()) return null;
+  return {
+    title: 'NRFB V0.05 · Verification failed (0x88)',
+    detail: 'Keep this radio powered and connected. Only continue for original NRFB V0.05 on hardware V1.7. ' +
+      'One experimental retry rewrites the firmware using the same files and port. The loader checks the application ' +
+      'but skips the last 436 bytes sent and the retained resources. Recovery can fail.',
+    label: 'Retry with recovery',
+    option: 'Check the cable first (optional, 2–5 min). A failed check stops recovery.',
+    run(checkCable) {
+      if (!matches() || !flashAllowed()) {
+        working.begin('Recovery');
+        working.end('The connection or selection changed. Nothing sent. Save the log and check the radio.', 'bad');
+        return;
+      }
+      startFlash(true, { port: link.port, signals: link.signals, image, checkCable });
+    },
+  };
+}
+async function startFlash(recovery, retry = null) {
   if (!flashAllowed()) return;
+  if (recovery && !retry && (!canRecover() || !$('ack-recovery').checked ||
+      !confirm('Experimental recovery writes firmware. Confirm original NRFB V0.05 HW V1.7, a previous full 960-block failure with 0x88, and a waiting loader. Continue?'))) return;
+  const checkCable = recovery && (retry ? retry.checkCable : $('check-cable').checked);
+  $('check-cable').checked = false;
+  const {img, stock, patch} = state;
+  const original = { img, stock, patch, source: state.source, disconnected: false };
+  const onDisconnect = () => { original.disconnected = true; };
+  $('ack-recovery').checked = false;
   const log = logTo($('flash-log'));
-  $('flash-log').textContent = '';
-  state.trace = []; state.cancel = false; state.flashing = true; refresh();
-  working.begin('Flashing the radio', 'Starting. Keep the radio connected and switched on.');
+  if (retry) {
+    const marker = '--- Confirmed recovery attempt on the same port ---';
+    log(marker);
+    state.trace.push(marker);
+  } else {
+    $('flash-log').textContent = '';
+    state.trace = [];
+  }
+  state.cancel = false; state.flashing = true; refresh();
+  working.begin(recovery ? 'Experimental recovery' : 'Flashing the radio', 'Starting. Keep the radio connected and switched on.');
   const log0 = log, show = t => { log0(t); working.line(t); };
-  let link, last = ['Stopped.', 'bad'];
+  let link, last = ['Stopped.', 'bad'], offer = null, failedVerification = false;
   try {
-    const port = await navigator.serial.requestPort();
+    const port = retry ? retry.port : await navigator.serial.requestPort();
+    if (retry && !(await navigator.serial.getPorts()).includes(port))
+      throw Error('The previous cable port is no longer available. Nothing sent.');
+    const image = retry ? retry.image : recovery ? await makeRecovery(stock, patch, img) : img;
+    if (recovery) state.trace.push('Experimental NRFB V0.05 recovery · SHA-256 ' + await sha256(image));
     link = new WebSerialLink(port);
+    if (retry) link.signals = retry.signals;
+    if (!recovery) port.addEventListener('disconnect', onDisconnect);
+    link.recovery = recovery;
+    if (recovery) link.report = line => state.trace.push(line);
     await link.open(APP_BAUD);
-    const [ok, text] = await flashRadio(link, state.img, {
+    if (checkCable) {
+      working.say('Checking the cable at 9600 baud. Keep this tab visible. Recovery starts if the check passes.');
+      working.cancelCheck(() => { state.cancel = true; });
+    }
+    const [ok, text, fullVerificationFailure] = await flashRadio(link, image, {
+      recovery, checkCable,
+      checked: () => { working.cancelCheck(null); working.say('Cable check passed. Starting recovery.'); },
       log: show, progress: p => { $('progress').value = p; working.progress(p, 1); }, cancelled: () => state.cancel,
       trace: l => state.trace.push(l),
       updateKey: document.querySelector('input[name=hw]:checked')?.value === 'other' ? 'PTT-B' : 'PTT-A',
     });
     log((ok ? 'OK: ' : 'NOT DONE: ') + text);
+    failedVerification = fullVerificationFailure;
+    if (recovery || failedVerification) state.trace.push(text);
     last = [(ok ? 'OK: ' : 'NOT DONE: ') + text, ok ? 'good' : 'bad'];
   } catch (e) {
     log('Stopped: ' + e.message);
     last = ['Stopped: ' + e.message, 'bad'];
-    if (/open/i.test(e.message)) log('Another program probably has the cable port open (CHIRP, a serial monitor, another flasher, or this page in a second tab). Close it and press Flash again.');
+    if (recovery) state.trace.push(last[0]);
+    if (/open.*port|port.*open/i.test(e.message)) log('Close other programs using the cable port before trying to open it again.');
   }
   if (link) await link.close();
-  working.end(...last);
+  if (failedVerification && !recovery && !state.cancel) {
+    try {
+      offer = await recoveryOffer(link, original);
+      if (offer) last[0] = 'All 960 blocks were sent. The loader could not verify the update.';
+    } catch (e) {
+      last[0] += ' Recovery unavailable. ' + e.message;
+      log(last[0]);
+    }
+  }
+  const unwatch = () => link?.port.removeEventListener('disconnect', onDisconnect);
+  if (offer) offer.dispose = unwatch;
+  else unwatch();
+  working.end(...last, offer);
   state.flashing = false; refresh();
-});
+}
 $('b-cancel').addEventListener('click', () => { state.cancel = true; });
 $('b-dl-trace').addEventListener('click', () => download(state.trace.join('\n') + '\n', 'flash-log.txt', 'text/plain'));
 
@@ -606,7 +683,16 @@ function refresh() {
   $('ver').disabled = state.building;
   $('b-dl-bin').disabled = !state.bin;
   $('b-dl-ufw').disabled = !state.img || state.source !== 'build';
-  $('b-flash').disabled = !flashAllowed();
+  $('recovery').hidden = state.variant !== 'nrfb05';
+  if (!canRecover() || !state.img || state.img !== state.confirmedImage) {
+    $('ack-recovery').checked = false;
+    $('check-cable').checked = false;
+  }
+  $('check-cable').disabled = state.flashing || !$('ack-recovery').checked;
+  if ($('check-cable').disabled) $('check-cable').checked = false;
+  state.confirmedImage = state.img;
+  $('b-flash').disabled = !flashAllowed() || $('ack-recovery').checked;
+  $('b-recovery').disabled = !flashAllowed() || !canRecover() || !$('ack-recovery').checked;
   $('b-cancel').disabled = !state.flashing;
   $('b-dl-trace').disabled = !state.trace.length;
   const s = $('serial-msg');

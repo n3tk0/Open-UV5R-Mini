@@ -24,11 +24,14 @@ function dialog() {
   close.type = 'button';
   close.hidden = true;
   close.addEventListener('click', () => pop.close());
-  acts.append(close);
+  const stop = make('button', '', 'Cancel cable check');
+  stop.type = 'button';
+  stop.hidden = true;
+  acts.append(close, stop);
   pop.append(h, msg, bar, log, warn, acts);
   pop.addEventListener('cancel', e => { if (busy) e.preventDefault(); });      // Esc does not close it while work is going on
   document.body.append(pop);
-  pop.parts = { h, msg, bar, log, warn, close };
+  pop.parts = { h, msg, bar, log, warn, close, stop };
   watch(bar);
   return pop;
 }
@@ -51,6 +54,11 @@ export const working = {
     const p = pop.parts;
     p.msg.textContent = text; p.msg.className = 'pop-msg ' + kind;
   },
+  cancelCheck(cancel) {
+    const stop = pop.parts.stop;
+    stop.hidden = !cancel;
+    stop.onclick = cancel || null;
+  },
   line(text) { if (busy) pop.parts.log.textContent = text; },
   progress(value, max = 1) {
     if (!busy) return;
@@ -58,14 +66,36 @@ export const working = {
     b.hidden = false; b.max = max; b.value = value;
   },
   // the work is over: the last words stay, and it can be closed
-  end(text, kind = '') {
+  end(text, kind = '', next = null) {
     if (!busy) return;
     const p = pop.parts;
     busy = false;
+    this.cancelCheck(null);
     removeEventListener('beforeunload', stay);
     if (text != null) { p.msg.textContent = text; p.msg.className = 'pop-msg ' + kind; }
-    p.h.textContent = 'Finished';
+    p.h.textContent = next?.title || 'Finished';
     p.warn.hidden = true; p.bar.hidden = true; p.close.hidden = false;
+    if (next) {
+      p.log.textContent = next.detail;
+      const option = make('label', 'ack'), input = make('input');
+      input.type = 'checkbox';
+      if (next.option) {
+        option.append(input, ' ' + next.option);
+        p.log.after(option);
+      }
+      const button = make('button', 'primary', next.label);
+      button.type = 'button';
+      const clear = () => {
+        pop.removeEventListener('close', clear);
+        button.remove();
+        option.remove();
+        next.dispose?.();
+      };
+      pop.addEventListener('close', clear);
+      button.addEventListener('click', () => { clear(); next.run(input.checked); }, { once: true });
+      p.close.after(button);
+    }
+    // Enter must never accept another write by default.
     p.close.focus();
   },
 };
